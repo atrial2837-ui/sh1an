@@ -161,29 +161,24 @@ export class D1StreamRepository {
     );
   }
 
-  /** @param {number} id @param {number} count */
-  async setSongCount(id, count) {
-    await this.client.run(`UPDATE streams SET song_count = ? WHERE id = ?`, count, id);
-  }
-
   /**
+   * 配信情報を更新し、更新後の行を返す。
+   *
    * @param {number} id
-   * @param {{ streamedOn?: string, title?: string|null, sourceIndex?: number }} patch
+   * @param {{ streamedOn: string, sourceIndex: number|null, title: string|null, url: string|null, urlKey: string }} next
+   * @returns {Promise<Stream|null>}
    */
-  async updateMetadata(id, patch) {
-    const current = await this.client.queryFirst(
-      `SELECT source_index, streamed_on, title FROM streams WHERE id = ?`,
-      id,
-    );
-    if (!current) return null;
+  async updateMetadata(id, next) {
     return this.client.queryFirst(
       `UPDATE streams
-       SET source_index = ?, streamed_on = ?, title = ?
+       SET source_index = ?, streamed_on = ?, title = ?, url = ?, url_key = ?
        WHERE id = ?
        RETURNING id, channel_id, source_index, streamed_on, title, url, url_key, song_count, created_at`,
-      patch.sourceIndex ?? current.source_index,
-      patch.streamedOn ?? current.streamed_on,
-      patch.title === undefined ? current.title : patch.title,
+      next.sourceIndex,
+      next.streamedOn,
+      next.title,
+      next.url,
+      next.urlKey,
       id,
     );
   }

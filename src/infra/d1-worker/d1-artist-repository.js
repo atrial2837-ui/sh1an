@@ -66,4 +66,9 @@ export class D1ArtistRepository {
        ORDER BY id ASC`,
     );
   }
+
+  /** @param {number} id */
+  async deleteById(id) {
+    await this.client.run(`DELETE FROM artists WHERE id = ?`, id);
+  }
 }

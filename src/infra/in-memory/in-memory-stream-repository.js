@@ -132,15 +132,29 @@ export class InMemoryStreamRepository {
     return max + 1;
   }
 
-  async updateMetadata(id, patch) {
+  /** @param {number} id @returns {Promise<Stream|null>} */
+  async findById(id) {
+    const row = this._store.get(id);
+    return row ? { ...row } : null;
+  }
+
+  async updateMetadata(id, next) {
     const row = this._store.get(id);
     if (!row) return null;
-    const next = {
+    const updated = {
       ...row,
-      streamed_on: patch.streamedOn ?? row.streamed_on,
-      title: patch.title === undefined ? row.title : patch.title,
+      streamed_on: next.streamedOn,
+      source_index: next.sourceIndex,
+      title: next.title,
+      url: next.url,
+      url_key: next.urlKey,
     };
-    this._store.set(id, next);
-    return { ...next };
+    this._store.set(id, updated);
+    return { ...updated };
+  }
+
+  /** @param {number} id */
+  async deleteById(id) {
+    this._store.delete(id);
   }
 }

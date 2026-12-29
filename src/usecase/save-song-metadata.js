@@ -9,7 +9,7 @@
  * @副作用 なし (Repository への書き込みのみ)
  */
 
-import { parseDisplayKey } from '../domain/song/display-key.js';
+import { parseDisplayKeys, formatDisplayKeys } from '../domain/song/display-key.js';
 import { parseGenre } from '../domain/song/genre.js';
 import { buildSongKey, UNKNOWN_ARTIST_NAME } from '../domain/song/song-key.js';
 import { normalize, normalizedKey } from '../domain/shared/text.js';
@@ -28,7 +28,7 @@ import { NotFoundError } from '../domain/error/not-found-error.js';
  * @property {number|string} songId   - 更新対象の曲 ID
  * @property {string} [title]         - 曲名
  * @property {string} [artist]        - アーティスト名
- * @property {string} [displayKey]    - キー表示値 (parseDisplayKey で検証)
+ * @property {string} [displayKey]    - キー表示値。カンマ区切りで複数可 (parseDisplayKeys で検証)
  * @property {string} [genre]         - ジャンル文字列 (parseGenre で検証)
  */
 
@@ -37,7 +37,7 @@ import { NotFoundError } from '../domain/error/not-found-error.js';
  *
  * 既存実装 (admin:341-350) に準拠:
  *   - songId が数値に変換できなければ ValidationError
- *   - displayKey を parseDisplayKey で正規化
+ *   - displayKey を parseDisplayKeys で正規化
  *   - genre を parseGenre で正規化
  *   - songs.updateMetadata を呼び出す
  *
@@ -58,7 +58,7 @@ export async function saveSongMetadata(deps, input) {
 
   const displayKey = input.displayKey === undefined
     ? (song.display_key ?? song.displayKey ?? '')
-    : parseDisplayKey(input.displayKey);
+    : formatDisplayKeys(parseDisplayKeys(input.displayKey));
   const genre = input.genre === undefined
     ? (song.genre ?? '')
     : parseGenre(input.genre);

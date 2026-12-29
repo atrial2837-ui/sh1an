@@ -21,13 +21,14 @@ import { syncKeyReferenceUrl } from '../../usecase/sync-key-reference-url.js';
 import { loadAdminStatus } from '../../usecase/load-admin-status.js';
 import { listTimestampSubmissions } from '../../usecase/timestamp/list-timestamp-submissions.js';
 import { reviewTimestamp } from '../../usecase/timestamp/review-timestamp.js';
-import { createApprovedTimestamp } from '../../usecase/timestamp/create-approved-timestamp.js';
+import { getApprovedTimestamps } from '../../usecase/timestamp/get-approved-timestamps.js';
+import { getTimestampCoverage } from '../../usecase/timestamp/get-timestamp-coverage.js';
+import { saveApprovedTimestamps } from '../../usecase/timestamp/save-approved-timestamps.js';
 import { updateTimestampTime } from '../../usecase/timestamp/update-timestamp-time.js';
 import { mergeSong } from '../../usecase/merge-song.js';
-import { getStreamSongs } from '../../usecase/get-stream-songs.js';
-import { addSongToStream } from '../../usecase/add-song-to-stream.js';
-import { removeStreamSong } from '../../usecase/remove-stream-song.js';
-import { updateStreamSong } from '../../usecase/update-stream-song.js';
+import { getSetlist } from '../../usecase/get-setlist.js';
+import { saveSetlist } from '../../usecase/save-setlist.js';
+import { listIncompleteSongs } from '../../usecase/list-incomplete-songs.js';
 import { deleteStream } from '../../usecase/delete-stream.js';
 import { findDuplicateSongs } from '../../usecase/find-duplicate-songs.js';
 
@@ -142,6 +143,15 @@ export function buildAdminRouter(options) {
     return jsonResponse(result);
   }));
 
+  /** キー / ジャンル未設定の曲一覧 */
+  router.get(p('/songs/incomplete'), auth(async (ctx) => {
+    const result = await listIncompleteSongs(getDeps(ctx), {
+      missing: ctx.query.get('missing') || 'all',
+      limit: Number(ctx.query.get('limit')) || undefined,
+    });
+    return jsonResponse(result);
+  }));
+
   router.post(p('/key-reference/import-csv'), auth(async (ctx) => {
     const body = (await readJsonBody(ctx.request)) || {};
     const result = await syncKeyReferenceCsv(getDeps(ctx), body);
@@ -169,33 +179,18 @@ export function buildAdminRouter(options) {
     return jsonResponse({ streams });
   }));
 
-  router.get(p('/streams/songs'), auth(async (ctx) => {
-    const deps = getDeps(ctx);
-    const channelCode = ctx.query.get('channel') || '';
-    const sourceIndex = Number(ctx.query.get('index')) || 0;
-    const result = await getStreamSongs(deps, { channelCode, sourceIndex });
-    return jsonResponse(result);
+  const SETLIST_RE = /^(?:.*\/)?streams\/(\d+)\/songs$/;
+  const setlistStreamId = (ctx) => Number(new URL(ctx.request.url).pathname.match(SETLIST_RE)[1]);
+
+  router.get(SETLIST_RE, auth(async (ctx) => {
+    return jsonResponse(await getSetlist(getDeps(ctx), { streamId: setlistStreamId(ctx) }));
   }));
 
-  router.post(p('/streams/songs'), auth(async (ctx) => {
+  /** セトリ全体を保存 (本文: items) */
+  router.post(SETLIST_RE, auth(async (ctx) => {
     const body = (await readJsonBody(ctx.request)) || {};
-    const result = await addSongToStream(getDeps(ctx), body);
-    return jsonResponse({ ok: true, ...result }, 201);
-  }));
-
-  router.patch(/^(?:.*\/)?streams\/songs\/(\d+)$/, auth(async (ctx) => {
-    const m = new URL(ctx.request.url).pathname.match(/\/streams\/songs\/(\d+)$/);
-    const id = Number(m[1]);
-    const body = (await readJsonBody(ctx.request)) || {};
-    await updateStreamSong(getDeps(ctx), { id, ...body });
-    return jsonResponse({ ok: true });
-  }));
-
-  router.delete(/^(?:.*\/)?streams\/songs\/(\d+)$/, auth(async (ctx) => {
-    const m = new URL(ctx.request.url).pathname.match(/\/streams\/songs\/(\d+)$/);
-    const id = Number(m[1]);
-    await removeStreamSong(getDeps(ctx), { id });
-    return jsonResponse({ ok: true });
+    const result = await saveSetlist(getDeps(ctx), { streamId: setlistStreamId(ctx), items: body.items });
+    return jsonResponse({ ok: true, ...result });
   }));
 
   // ─── コミュニティタイムスタンプ管理 ──────────────────────────────────────
@@ -241,12 +236,31 @@ export function buildAdminRouter(options) {
     return jsonResponse({ ok: true });
   }));
 
-  /** 管理者による直接登録 — POST /timestamps (本文: channelCode, streamIndex, songIndex, timeSeconds) */
-  router.post(p('/timestamps'), auth(async (ctx) => {
-    const deps = getDeps(ctx);
+  /** 打刻: 枠番号ごとの登録済み曲数 */
+  router.get(p('/timestamps/coverage'), auth(async (ctx) => {
+    const coverage = await getTimestampCoverage(getDeps(ctx), { channelCode: ctx.query.get('channelCode') });
+    return jsonResponse({ coverage });
+  }));
+
+  /** 打刻: 1枠ぶんの承認済みを読み戻す */
+  router.get(p('/timestamps/approved'), auth(async (ctx) => {
+    const items = await getApprovedTimestamps(getDeps(ctx), {
+      channelCode: ctx.query.get('channelCode'),
+      streamIndex: Number(ctx.query.get('streamIndex')),
+    });
+    return jsonResponse({ items: items.map(({ songIndex, timeSeconds }) => ({ songIndex, timeSeconds })) });
+  }));
+
+  /** 打刻: 1枠ぶんの承認済みをまとめて置き換える */
+  router.post(p('/timestamps/bulk'), auth(async (ctx) => {
     const body = (await readJsonBody(ctx.request)) || {};
-    const created = await createApprovedTimestamp(deps, body);
-    return jsonResponse({ ok: true, item: tsToJson(created) }, 201);
+    const { count } = await saveApprovedTimestamps(getDeps(ctx), {
+      channelCode:  body.channelCode,
+      streamIndex:  body.streamIndex,
+      items:        body.items,
+      reviewerNote: body.reviewerNote ?? null,
+    });
+    return jsonResponse({ ok: true, count });
   }));
 
   /** 時刻修正 — PATCH /timestamps/:id (本文: timeSeconds) */

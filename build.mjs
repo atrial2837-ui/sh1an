@@ -93,14 +93,30 @@ function stampAssetVersions() {
       h.update(readFileSync(f).toString().replace(/\r\n/g, '\n'));
     }
   }
-  const ver = h.digest('hex').slice(0, 10);
-  const page = join(__dirname, 'docs', 'index.html');
+  stampPage('index.html', h);
+}
+
+/**
+ * admin.html の版を付ける。公開ページと別のハッシュにして、
+ * 管理画面だけの変更で公開側のキャッシュまで無効化しないようにする。
+ */
+function stampAdminVersions() {
+  const h = createHash('sha1');
+  for (const f of ['dist/admin.js', 'css/theme.css', 'css/components.css', 'css/views.css', 'css/admin.css']) {
+    h.update(readFileSync(join(__dirname, 'docs', f), 'utf-8').replace(/\r\n/g, '\n'));
+  }
+  stampPage('admin.html', h);
+}
+
+/** ローカルアセットの ?v= だけを置換する（YouTube 等の ?v= は触らない） */
+function stampPage(name, hash) {
+  const ver = hash.digest('hex').slice(0, 10);
+  const page = join(__dirname, 'docs', name);
   const src = readFileSync(page, 'utf-8');
-  // ローカルアセットの .css?v= / .js?v= のみ置換（YouTube 等の ?v= は触らない）
   const out = src.replace(/(\.(?:css|js)\?v=)[A-Za-z0-9_-]+/g, `$1${ver}`);
   if (out !== src) {
     writeFileSync(page, out);
-    console.log(`stamped index.html assets ?v=${ver}`);
+    console.log(`stamped ${name} assets ?v=${ver}`);
   }
 }
 
@@ -115,6 +131,7 @@ async function main() {
   }
   cleanStaleChunks();
   stampAssetVersions();
+  stampAdminVersions();
 }
 
 main().catch((e) => {

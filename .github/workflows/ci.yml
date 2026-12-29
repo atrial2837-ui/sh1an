@@ -42,9 +42,9 @@ jobs:
 
       - name: Verify committed dist is up to date
         run: |
-          if ! git diff --quiet -- docs/dist docs/index.html; then
-            echo "::error::docs/dist or docs/index.html is stale. Run 'npm run build' and commit the result." >&2
-            git --no-pager diff --stat -- docs/dist docs/index.html
+          if ! git diff --quiet -- docs/dist docs/index.html docs/admin.html; then
+            echo "::error::docs/dist, docs/index.html or docs/admin.html is stale. Run 'npm run build' and commit the result." >&2
+            git --no-pager diff --stat -- docs/dist docs/index.html docs/admin.html
             exit 1
           fi
 

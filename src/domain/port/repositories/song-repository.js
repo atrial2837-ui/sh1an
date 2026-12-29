@@ -85,6 +85,8 @@
  * @property {(id: number) => Promise<Song|null>} [findById]
  *   - 根拠: admin:343 `if (!songId) throw` — saveSongMetadata で id 検証に使用
  *   - optional: UseCase 実装によっては findByKey に統一できる可能性あり
+ * @property {(missing: 'all'|'genre'|'key', limit: number) => Promise<Song[]>} [findIncomplete]
+ * @property {(id: number) => Promise<void>} [deleteById]
  */
 
 export {};

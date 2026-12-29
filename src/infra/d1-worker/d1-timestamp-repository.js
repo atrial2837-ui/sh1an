@@ -98,29 +98,107 @@ export class D1TimestampRepository {
   }
 
   /**
-   * 管理者が直接承認済みタイムスタンプを登録する。
+   * チャンネル内の枠ごとに、承認済みタイムスタンプの件数を返す（管理者用）。
    *
-   * @param {object} props
-   * @param {string} props.channelCode
-   * @param {number} props.streamIndex
-   * @param {number} props.songIndex
-   * @param {number} props.timeSeconds
-   * @param {string|null} [props.reviewerNote]
-   * @returns {Promise<TimestampSubmission>}
+   * 打刻ツールの歌枠プルダウンに「登録済み / 一部 / 未」を出すために使う。
+   * 枠ごとに問い合わせると枠の数だけ往復するので、1クエリでまとめて数える。
+   *
+   * @param {string} channelCode
+   * @returns {Promise<{streamIndex:number, count:number}[]>}
    */
-  async insertApproved({ channelCode, streamIndex, songIndex, timeSeconds, reviewerNote = null }) {
-    const row = await this.client.queryFirst(
-      `INSERT INTO community_timestamps
-         (channel_code, stream_index, song_index, time_seconds, status, reviewed_at, reviewer_note)
-       VALUES (?, ?, ?, ?, 'approved', datetime('now'), ?)
-       RETURNING *`,
+  async countApprovedByChannel(channelCode) {
+    const rows = await this.client.query(
+      `SELECT stream_index, COUNT(*) AS n
+         FROM community_timestamps
+        WHERE channel_code = ? AND status = 'approved'
+        GROUP BY stream_index`,
+      channelCode,
+    );
+    return rows.map((row) => ({
+      streamIndex: Number(row.stream_index),
+      count: Number(row.n),
+    }));
+  }
+
+  /**
+   * 1枠ぶんの承認済みタイムスタンプを置き換える（管理者の打刻用）。
+   * 審査待ち・却下済みの投稿には触れない。batch なので途中で失敗しても元のまま残る。
+   *
+   * @param {string} channelCode
+   * @param {number} streamIndex
+   * @param {{songIndex:number, timeSeconds:number}[]} items
+   * @param {string} reviewedAt - ISO 8601
+   * @param {string|null} [reviewerNote]
+   * @returns {Promise<number>} 登録した件数
+   */
+  async replaceApproved(channelCode, streamIndex, items, reviewedAt, reviewerNote = null) {
+    const { db } = this.client;
+    await db.batch([
+      db.prepare(
+        `DELETE FROM community_timestamps
+         WHERE channel_code = ? AND stream_index = ? AND status = 'approved'`,
+      ).bind(channelCode, streamIndex),
+      ...items.map((item) => db.prepare(
+        `INSERT INTO community_timestamps
+           (channel_code, stream_index, song_index, time_seconds, status, reviewed_at, reviewer_note)
+         VALUES (?, ?, ?, ?, 'approved', ?, ?)`,
+      ).bind(channelCode, streamIndex, item.songIndex, item.timeSeconds, reviewedAt, reviewerNote)),
+    ]);
+    return items.length;
+  }
+
+  /**
+   * セトリの並び替えに合わせて song_index を付け替える。審査状態は問わない。
+   *
+   * @param {string} channelCode
+   * @param {number} streamIndex
+   * @param {Map<number, number|null>} moves - 旧 song_index → 新 song_index (null は削除)
+   * @returns {Promise<void>}
+   */
+  async remapSongIndexes(channelCode, streamIndex, moves) {
+    const { db } = this.client;
+    const rows = await this.client.query(
+      `SELECT id, song_index FROM community_timestamps WHERE channel_code = ? AND stream_index = ?`,
       channelCode,
       streamIndex,
-      songIndex,
-      timeSeconds,
-      reviewerNote,
     );
-    return toEntity(row);
+    // 行 id で更新する。song_index で更新すると入れ替え時に二重に動いてしまう
+    const stmts = [];
+    for (const row of rows) {
+      const next = moves.get(row.song_index);
+      if (next === undefined || next === row.song_index) continue;
+      stmts.push(next === null
+        ? db.prepare(`DELETE FROM community_timestamps WHERE id = ?`).bind(row.id)
+        : db.prepare(`UPDATE community_timestamps SET song_index = ? WHERE id = ?`).bind(next, row.id));
+    }
+    if (stmts.length) await db.batch(stmts);
+  }
+
+  /**
+   * 枠番号の変更に合わせて移す。移動先に残っている分は、
+   * 既に無い歌枠のものなので先に消す（呼び出し側で移動先が空きなのを確認済み）。
+   *
+   * @param {string} channelCode
+   * @param {number} fromIndex
+   * @param {number} toIndex
+   */
+  async moveStream(channelCode, fromIndex, toIndex) {
+    const { db } = this.client;
+    await db.batch([
+      db.prepare(`DELETE FROM community_timestamps WHERE channel_code = ? AND stream_index = ?`)
+        .bind(channelCode, toIndex),
+      db.prepare(`UPDATE community_timestamps SET stream_index = ? WHERE channel_code = ? AND stream_index = ?`)
+        .bind(toIndex, channelCode, fromIndex),
+    ]);
+  }
+
+  /** @param {string} channelCode @param {number} streamIndex */
+  async deleteByStream(channelCode, streamIndex) {
+    await this.client.run(
+      `DELETE FROM community_timestamps WHERE channel_code = ? AND stream_index = ?`,
+      channelCode,
+      streamIndex,
+    );
   }
 
   /**

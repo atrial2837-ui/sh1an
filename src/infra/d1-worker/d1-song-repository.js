@@ -121,8 +121,8 @@ export class D1SongRepository {
       metadata.normalizedTitle ?? null,
       metadata.artistId ?? null,
       metadata.songKey ?? null,
-      metadata.displayKey,
-      metadata.genre,
+      metadata.displayKey ?? null,
+      metadata.genre ?? null,
       id,
     );
   }
@@ -150,6 +150,36 @@ export class D1SongRepository {
       q,
       q,
       q,
+      limit,
+    );
+  }
+
+  /**
+   * キー / ジャンルが未設定の曲を取得。タイトル昇順、件数制限あり。
+   * missing: 'all' (両方のいずれか) | 'genre' (ジャンルのみ) | 'key' (キーのみ)。
+   * ジャンル未設定 = '' または '未分類' (data-quality.js の定義と同義)。
+   *
+   * @param {string} missing
+   * @param {number} limit
+   * @returns {Promise<Song[]>}
+   */
+  async findIncomplete(missing, limit) {
+    const genreMissing = `(s.genre IS NULL OR s.genre = '' OR s.genre = '未分類')`;
+    const keyMissing = `(s.display_key IS NULL OR s.display_key = '')`;
+    const where = missing === 'genre'
+      ? genreMissing
+      : missing === 'key'
+        ? keyMissing
+        : `(${genreMissing} OR ${keyMissing})`;
+    return this.client.query(
+      `SELECT s.id, s.title, s.normalized_title, s.artist_id, s.song_key,
+              s.display_key, s.genre, s.created_at,
+              a.name AS artist
+       FROM songs s
+       LEFT JOIN artists a ON a.id = s.artist_id
+       WHERE ${where}
+       ORDER BY s.title ASC
+       LIMIT ?`,
       limit,
     );
   }

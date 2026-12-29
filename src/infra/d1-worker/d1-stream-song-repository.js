@@ -48,24 +48,7 @@ export class D1StreamSongRepository {
    */
   async insertBatch(rows) {
     if (!rows.length) return;
-    const stmts = rows.map((row) =>
-      this.client.db
-        .prepare(
-          `INSERT INTO stream_songs (stream_id, song_id, position, raw_text, title_snapshot, artist_snapshot, song_key_snapshot, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          row.streamId,
-          row.songId ?? null,
-          row.position,
-          row.rawText ?? null,
-          row.titleSnapshot,
-          row.artistSnapshot ?? null,
-          row.songKeySnapshot,
-          row.createdAt,
-        ),
-    );
-    await this.client.db.batch(stmts);
+    await this.client.db.batch(rows.map((row) => this._insertStatement(row)));
   }
 
   /**
@@ -98,66 +81,57 @@ export class D1StreamSongRepository {
     );
   }
 
-  /** @param {number} id */
-  async findById(id) {
-    return this.client.queryFirst(
-      `SELECT id, stream_id, song_id, position, raw_text, title_snapshot, artist_snapshot, song_key_snapshot, created_at
-       FROM stream_songs WHERE id = ?`,
-      id,
-    );
-  }
-
-  /** @param {NewStreamSong} row @returns {Promise<{ id: number }>} */
-  async insertOne(row) {
-    const result = await this.client.run(
-      `INSERT INTO stream_songs (stream_id, song_id, position, raw_text, title_snapshot, artist_snapshot, song_key_snapshot, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      row.streamId,
-      row.songId ?? null,
-      row.position,
-      row.rawText ?? null,
-      row.titleSnapshot,
-      row.artistSnapshot ?? null,
-      row.songKeySnapshot,
-      row.createdAt,
-    );
-    return { id: result.meta.last_row_id };
-  }
-
-  /** @param {number} id */
-  async deleteById(id) {
-    await this.client.run(`DELETE FROM stream_songs WHERE id = ?`, id);
+  /**
+   * 1枠ぶんのセトリを置き換え、streams.song_count も揃える。
+   * batch は1トランザクションなので、失敗しても元のセトリが残る。
+   *
+   * @param {number} streamId
+   * @param {NewStreamSong[]} rows
+   * @returns {Promise<void>}
+   */
+  async replaceForStream(streamId, rows) {
+    const { db } = this.client;
+    await db.batch([
+      db.prepare(`DELETE FROM stream_songs WHERE stream_id = ?`).bind(streamId),
+      ...rows.map((row) => this._insertStatement(row)),
+      db.prepare(`UPDATE streams SET song_count = ? WHERE id = ?`).bind(rows.length, streamId),
+    ]);
   }
 
   /**
-   * @param {number} id
-   * @param {{ titleSnapshot: string, artistSnapshot: string|null, rawText: string|null }} patch
+   * 曲の参照を付け替える (曲の統合用)。
+   *
+   * @param {number} fromSongId
+   * @param {number} toSongId
+   * @param {string} toSongKey
+   * @returns {Promise<number>} 付け替えた行数
    */
-  async updateById(id, patch) {
-    await this.client.run(
-      `UPDATE stream_songs SET title_snapshot = ?, artist_snapshot = ?, raw_text = ? WHERE id = ?`,
-      patch.titleSnapshot,
-      patch.artistSnapshot ?? null,
-      patch.rawText ?? null,
-      id,
-    );
-  }
-
-  /** @param {number} fromSongId @param {number} toSongId */
-  async replaceSongId(fromSongId, toSongId) {
-    await this.client.run(
-      `UPDATE stream_songs SET song_id = ? WHERE song_id = ?`,
+  async replaceSongId(fromSongId, toSongId, toSongKey) {
+    const result = await this.client.run(
+      `UPDATE stream_songs SET song_id = ?, song_key_snapshot = ? WHERE song_id = ?`,
       toSongId,
+      toSongKey,
       fromSongId,
     );
+    return result.meta?.changes ?? 0;
   }
 
-  /** @param {number} streamId @returns {Promise<number>} */
-  async countByStreamId(streamId) {
-    const row = await this.client.queryFirst(
-      `SELECT COUNT(*) AS cnt FROM stream_songs WHERE stream_id = ?`,
-      streamId,
-    );
-    return row?.cnt ?? 0;
+  /** @param {NewStreamSong} row */
+  _insertStatement(row) {
+    return this.client.db
+      .prepare(
+        `INSERT INTO stream_songs (stream_id, song_id, position, raw_text, title_snapshot, artist_snapshot, song_key_snapshot, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        row.streamId,
+        row.songId ?? null,
+        row.position,
+        row.rawText ?? null,
+        row.titleSnapshot,
+        row.artistSnapshot ?? null,
+        row.songKeySnapshot,
+        row.createdAt,
+      );
   }
 }

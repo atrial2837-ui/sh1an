@@ -85,4 +85,29 @@ export class InMemoryStreamSongRepository {
   async findAll() {
     return Array.from(this._store.values()).map((r) => ({ ...r }));
   }
+
+  /**
+   * @param {number} streamId
+   * @param {NewStreamSong[]} rows
+   */
+  async replaceForStream(streamId, rows) {
+    await this.deleteByStreamId(streamId);
+    await this.insertBatch(rows);
+  }
+
+  /**
+   * @param {number} fromSongId
+   * @param {number} toSongId
+   * @param {string} toSongKey
+   * @returns {Promise<number>}
+   */
+  async replaceSongId(fromSongId, toSongId, toSongKey) {
+    let count = 0;
+    for (const [id, row] of this._store) {
+      if (row.song_id !== fromSongId) continue;
+      this._store.set(id, { ...row, song_id: toSongId, song_key_snapshot: toSongKey });
+      count++;
+    }
+    return count;
+  }
 }

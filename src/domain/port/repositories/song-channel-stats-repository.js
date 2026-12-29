@@ -49,6 +49,7 @@
  * @property {() => Promise<SongChannelStat[]>} findAll
  *   - 根拠: data.js:225 `Promise.all([..., db.prepare('SELECT * FROM song_channel_stats').all()])`
  *   - 全チャンネルまとめて一括取得 (mergeChannels 用)
+ * @property {(fromSongId: number, toSongId: number, updatedAt: string) => Promise<void>} [mergeSongStats]
  */
 
 export {};

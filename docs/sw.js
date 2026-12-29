@@ -28,6 +28,10 @@ self.addEventListener('fetch', event => {
 
   const path = url.pathname;
 
+  // 管理APIと no-store の取得は素通しする。
+  // 古い応答を元に編集・保存すると、新しいデータを上書きしてしまうため
+  if (path.startsWith('/api/admin/') || request.cache === 'no-store') return;
+
   // /data/*.json → stale-while-revalidate（キャッシュを即返し、裏で更新）
   // LCP: データをキャッシュから即座に返しダッシュボード描画を速める。
   // 更新は次ページロード時に反映される（リロードボタンで強制更新可）。

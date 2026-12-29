@@ -3,3 +3,4 @@
 docs/dist/*.js  eol=lf
 docs/css/*.css  eol=lf
 docs/index.html eol=lf
+docs/admin.html eol=lf

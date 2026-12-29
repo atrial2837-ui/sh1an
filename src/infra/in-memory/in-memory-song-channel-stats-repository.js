@@ -100,4 +100,22 @@ export class InMemorySongChannelStatsRepository {
   async findAll() {
     return Array.from(this._store.values()).map((r) => ({ ...r }));
   }
+
+  /**
+   * fromSongId の統計を toSongId に合算して消す (曲の統合用)。
+   *
+   * @param {number} fromSongId
+   * @param {number} toSongId
+   * @param {string} updatedAt
+   */
+  async mergeSongStats(fromSongId, toSongId, updatedAt) {
+    for (const [key, row] of [...this._store]) {
+      if (row.song_id !== fromSongId) continue;
+      const toKey = makeKey(toSongId, row.channel_id);
+      const target = this._store.get(toKey)
+        ?? { ...row, song_id: toSongId, sing_count: 0, source_index: null, created_at: updatedAt };
+      this._store.set(toKey, { ...target, sing_count: target.sing_count + row.sing_count, updated_at: updatedAt });
+      this._store.delete(key);
+    }
+  }
 }

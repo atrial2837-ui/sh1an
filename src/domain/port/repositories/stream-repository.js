@@ -73,6 +73,10 @@
  * @property {(channelId: number) => Promise<number>} nextSourceIndex
  *   - 根拠: admin:251-254 `SELECT MAX(source_index) FROM streams WHERE channel_id=?`
  *   - 新規 stream 登録時に source_index を採番する
+ * @property {(id: number) => Promise<Stream|null>} [findById]
+ * @property {(channelId: number, sourceIndex: number) => Promise<Stream|null>} [findByChannelSourceIndex]
+ * @property {(id: number, next: { streamedOn: string, sourceIndex: number|null, title: string|null, url: string|null, urlKey: string }) => Promise<Stream|null>} [updateMetadata]
+ * @property {(id: number) => Promise<void>} [deleteById]
  */
 
 export {};

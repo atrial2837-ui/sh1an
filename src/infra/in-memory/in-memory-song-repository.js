@@ -161,8 +161,8 @@ export class InMemorySongRepository {
       normalized_title: metadata.normalizedTitle ?? row.normalized_title,
       artist_id: metadata.artistId ?? row.artist_id,
       song_key: metadata.songKey ?? row.song_key,
-      display_key: metadata.displayKey,
-      genre: metadata.genre,
+      display_key: metadata.displayKey ?? row.display_key,
+      genre: metadata.genre ?? row.genre,
     });
   }
 
@@ -203,5 +203,25 @@ export class InMemorySongRepository {
     if (!row) return null;
     const artistMap = await this._buildArtistMap();
     return this._toSong(row, artistMap);
+  }
+
+  /**
+   * @param {'all'|'genre'|'key'} missing
+   * @param {number} limit
+   * @returns {Promise<Song[]>}
+   */
+  async findIncomplete(missing, limit) {
+    const noGenre = (s) => !s.genre || s.genre === '未分類';
+    const noKey = (s) => !s.display_key;
+    const hit = { genre: noGenre, key: noKey, all: (s) => noGenre(s) || noKey(s) }[missing];
+    return (await this.findAll())
+      .filter(hit)
+      .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0))
+      .slice(0, limit);
+  }
+
+  /** @param {number} id */
+  async deleteById(id) {
+    this._store.delete(id);
   }
 }

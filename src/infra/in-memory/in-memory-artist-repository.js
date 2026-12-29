@@ -69,4 +69,9 @@ export class InMemoryArtistRepository {
   async findAll() {
     return Array.from(this._store.values()).map((a) => ({ ...a }));
   }
+
+  /** @param {number} id */
+  async deleteById(id) {
+    this._store.delete(id);
+  }
 }

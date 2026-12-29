@@ -70,7 +70,7 @@ function validateStreamedOn(streamedOn) {
  * @param {string} title       - 正規化済みタイトル
  * @returns {string}
  */
-function buildUrlKey(url, channelCode, streamedOn, title) {
+export function buildUrlKey(url, channelCode, streamedOn, title) {
   return url || `${channelCode}:${streamedOn}:${title}`;
 }
 

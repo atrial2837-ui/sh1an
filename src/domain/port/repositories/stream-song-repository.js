@@ -61,6 +61,8 @@
  *   - 根拠: data.js:225 `Promise.all([..., db.prepare('SELECT * FROM stream_songs').all()])`
  *   - BuildDatasetUseCase が dates / streamRefs を埋めるために全行取得する
  *   - SoT 02 §5-4 案には未記載のため追加
+ * @property {(streamId: number, rows: NewStreamSong[]) => Promise<void>} [replaceForStream]
+ * @property {(fromSongId: number, toSongId: number, toSongKey: string) => Promise<number>} [replaceSongId]
  */
 
 export {};

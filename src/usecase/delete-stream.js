@@ -1,30 +1,34 @@
-import { ValidationError } from '../domain/error/validation-error.js';
+/**
+ * @module usecase/delete-stream
+ * @description 歌枠を、セトリ・歌唱回数・タイムスタンプごと削除する。
+ */
+
 import { NotFoundError } from '../domain/error/not-found-error.js';
 
-export async function deleteStream(deps, { channelCode, sourceIndex }) {
-  const code = String(channelCode || '').trim();
-  const idx  = Number(sourceIndex);
-  if (!code) throw new ValidationError('channelCode を指定してください');
-  if (!Number.isInteger(idx) || idx < 1) throw new ValidationError('枠番号は 1 以上の整数で入力してください');
-
-  const channel = await deps.channels.findByCode(code);
-  if (!channel) throw new ValidationError(`未知のチャンネルです: ${code}`);
-
-  const stream = await deps.streams.findByChannelSourceIndex(channel.id, idx);
+/**
+ * @param {import('./add-stream.js').AddStreamDeps & { timestamps?: object }} deps
+ * @param {{ streamId: number|string }} input
+ */
+export async function deleteStream(deps, { streamId }) {
+  const stream = await deps.streams.findById(Number(streamId));
   if (!stream) throw new NotFoundError('指定した歌枠が見つかりません');
+  const channel = (await deps.channels.findAll()).find((c) => c.id === stream.channel_id);
+  if (!channel) throw new NotFoundError('歌枠のチャンネルが見つかりません');
 
-  const songCount = stream.song_count ?? 0;
+  const songs = await deps.streamSongs.findByStreamId(stream.id);
+  const songIds = songs.map((s) => s.song_id).filter((id) => id != null);
+  await deps.stats.decrementBySongIds(songIds, channel.id, deps.clock.now().toISOString());
+  await deps.streamSongs.deleteByStreamId(stream.id);
+  await deps.streams.deleteById(stream.id);
 
-  if (songCount > 0) {
-    const songs = await deps.streamSongs.findByStreamId(stream.id);
-    const songIds = songs.map((s) => s.song_id).filter((id) => id != null);
-    if (songIds.length > 0) {
-      const now = deps.clock.now().toISOString();
-      await deps.stats.decrementBySongIds(songIds, channel.id, now);
-    }
-    await deps.streamSongs.deleteByStreamId(stream.id);
+  // 残すと、次に同じ枠番号で登録した歌枠に古い時刻が付いてしまう
+  if (deps.timestamps && stream.source_index != null
+      && !(await deps.streams.findByChannelSourceIndex(channel.id, stream.source_index))) {
+    await deps.timestamps.deleteByStream(channel.code, stream.source_index);
   }
 
-  await deps.streams.deleteById(stream.id);
-  return { ok: true, deleted: { id: stream.id, sourceIndex: stream.source_index, title: stream.title, songCount } };
+  return {
+    ok: true,
+    deleted: { id: stream.id, sourceIndex: stream.source_index, title: stream.title, songCount: songs.length },
+  };
 }

@@ -229,10 +229,10 @@ export function buildChannelDataset(channel, raw, today) {
       const date = stream.streamed_on;
       const streamIndex = stream.source_index || 0;
       const ssRows = streamSongsByStreamId.get(stream.id) || [];
-      const songRefs = ssRows.map((row) => {
+      const songRefs = ssRows.map((row, songIndex) => {
         const song = row.song_id != null ? songsById.get(row.song_id) : null;
-        // song_index は 0 始まり (position は 1 始まり)
-        const t = tsByPos.get(`${streamIndex}:${row.position - 1}`);
+        // song_index は並び順の 0 始まり。曲を外した枠は position が飛ぶため使わない
+        const t = tsByPos.get(`${streamIndex}:${songIndex}`);
         const ref = {
           key: song?.song_key || row.song_key_snapshot,
           raw: row.raw_text || '',
