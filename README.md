@@ -101,7 +101,7 @@ KEY_REFERENCE_CSV_URL
 
 ## GitHub Secrets
 
-`.github/workflows/update-static-data.yml` が D1 から静的 JSON を生成して commit/push します。
+`.github/workflows/update-static-data.yml` が D1 から静的 JSON を生成して commit/push します。`docs/index.html` のアセット番号（`?v=`）も同時に更新します。
 
 ```text
 CLOUDFLARE_API_TOKEN

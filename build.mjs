@@ -1,8 +1,8 @@
 import * as esbuild from 'esbuild';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
+import { readFileSync, existsSync, mkdirSync, readdirSync, unlinkSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { createHash } from 'crypto';
+import { stampAssets } from './scripts/stamp-assets.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = join(__dirname, 'docs', 'dist');
@@ -69,57 +69,6 @@ function cleanStaleChunks() {
   if (removed) console.log(`cleaned ${removed} stale chunk(s)`);
 }
 
-/**
- * アセット内容のハッシュを index.html の ?v= に自動反映する。
- * sw.js が /dist/ /css/ を cache-first で配信するため、バージョン文字列を
- * 上げ忘れるとデプロイ後も全ユーザーに古い JS/CSS が配られ続ける。
- * 手動バンプは事故るので、ビルドのたびに内容ハッシュでスタンプする。
- */
-function stampAssetVersions() {
-  const hashed = [
-    join(__dirname, 'docs', 'dist', 'main.js'),
-    join(__dirname, 'docs', 'css', 'theme.css'),
-    join(__dirname, 'docs', 'css', 'components.css'),
-    join(__dirname, 'docs', 'css', 'views.css'),
-    join(__dirname, 'docs', 'data', 'meta.json'),
-    join(__dirname, 'docs', 'data', 'songs.json'),
-    join(__dirname, 'docs', 'data', 'streams.json'),
-    join(__dirname, 'docs', 'data', 'music.json'),
-  ];
-  const h = createHash('sha1');
-  for (const f of hashed) {
-    if (existsSync(f)) {
-      // CRLF→LF 正規化してからハッシュ (Windows/CI 間でバイト差異が出ないよう)
-      h.update(readFileSync(f).toString().replace(/\r\n/g, '\n'));
-    }
-  }
-  stampPage('index.html', h);
-}
-
-/**
- * admin.html の版を付ける。公開ページと別のハッシュにして、
- * 管理画面だけの変更で公開側のキャッシュまで無効化しないようにする。
- */
-function stampAdminVersions() {
-  const h = createHash('sha1');
-  for (const f of ['dist/admin.js', 'css/theme.css', 'css/components.css', 'css/views.css', 'css/admin.css']) {
-    h.update(readFileSync(join(__dirname, 'docs', f), 'utf-8').replace(/\r\n/g, '\n'));
-  }
-  stampPage('admin.html', h);
-}
-
-/** ローカルアセットの ?v= だけを置換する（YouTube 等の ?v= は触らない） */
-function stampPage(name, hash) {
-  const ver = hash.digest('hex').slice(0, 10);
-  const page = join(__dirname, 'docs', name);
-  const src = readFileSync(page, 'utf-8');
-  const out = src.replace(/(\.(?:css|js)\?v=)[A-Za-z0-9_-]+/g, `$1${ver}`);
-  if (out !== src) {
-    writeFileSync(page, out);
-    console.log(`stamped ${name} assets ?v=${ver}`);
-  }
-}
-
 async function main() {
   const mode = process.argv[2];
   if (mode === 'admin') {
@@ -130,8 +79,7 @@ async function main() {
     await Promise.all([buildMain(), buildAdmin()]);
   }
   cleanStaleChunks();
-  stampAssetVersions();
-  stampAdminVersions();
+  stampAssets();
 }
 
 main().catch((e) => {

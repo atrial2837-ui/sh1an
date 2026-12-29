@@ -72,6 +72,11 @@ jobs:
       - name: Generate docs/data JSON
         run: node tools/generate_static_data.mjs
 
+      # データも ?v= のハッシュに含まれる。ここで更新しないと、再訪した人に
+      # 古いデータが出て、次の push で CI の stale チェックが落ちる。
+      - name: Stamp asset versions
+        run: node scripts/stamp-assets.mjs
+
       - name: Commit and push static data
         env:
           TARGET_ENV: ${{ github.event.inputs.environment || 'production' }}
@@ -79,7 +84,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data/meta.json docs/data/songs.json docs/data/streams.json
+          git add docs/data/meta.json docs/data/songs.json docs/data/streams.json docs/index.html docs/admin.html
           if git diff --cached --quiet; then
             echo "No static data changes."
           else
