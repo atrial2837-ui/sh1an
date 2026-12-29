@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS song_requests (
   requester_name TEXT,
   status TEXT NOT NULL DEFAULT 'unregistered',
   vote_count INTEGER NOT NULL DEFAULT 1 CHECK (vote_count >= 0),
+  owner_key_hash TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

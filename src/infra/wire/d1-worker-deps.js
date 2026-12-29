@@ -14,6 +14,7 @@ import {
   D1TimestampRepository,
   D1SongRequestRepository,
 } from '../d1-worker/index.js';
+import { WebCryptoOwnerKeys } from '../crypto/web-crypto-owner-keys.js';
 import { SystemClock } from '../clock/system-clock.js';
 import { FetchSpreadsheetGateway } from '../spreadsheet/fetch-spreadsheet-gateway.js';
 
@@ -36,6 +37,7 @@ export function createD1WorkerDeps(env) {
     stats: new D1SongChannelStatsRepository(client),
     timestamps: new D1TimestampRepository(client),
     songRequests: new D1SongRequestRepository(client),
+    ownerKeys: new WebCryptoOwnerKeys(),
     spreadsheet: new FetchSpreadsheetGateway(),
     clock,
   };

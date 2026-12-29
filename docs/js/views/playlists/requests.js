@@ -8,8 +8,12 @@ import { icon } from '../../icons.js';
 import {
   readRequestCache, writeRequestCache, readLocalRequests, writeLocalRequests,
   addLocalRequest, hasRequestVote, markRequestVoted,
+  readOwnerKey, saveOwnerKey, forgetOwnerKey,
 } from './store.js';
 import { requestApi, RequestRejected } from './requests-api.js';
+
+/** 管理画面で付けたステータス。未登録は表示しない */
+const STATUS_LABELS = { singable: '歌える', practicing: '練習中' };
 
 let _requestItems = null;
 let _requestLoading = false;
@@ -85,7 +89,8 @@ function _renderSongRequestList(items) {
   }
   return items.map(item => {
     const voted = hasRequestVote(item.id);
-    const status = item.status || 'unregistered';
+    const status = STATUS_LABELS[item.status];
+    const own = readOwnerKey(item.id) || _isLocalRequest(item.id);
     return `
       <article class="song-request-item">
         <div class="song-request-rank">
@@ -97,6 +102,8 @@ function _renderSongRequestList(items) {
           <p>${escapeHtml(item.artist || 'アーティスト未指定')}</p>
           ${item.note ? `<blockquote>${escapeHtml(item.note)}</blockquote>` : ''}
           <div class="song-request-meta">
+            ${status ? `<span class="song-request-badge">${status}</span>` : ''}
+            ${own ? '<span class="song-request-badge">自分の投稿</span>' : ''}
             <span>${escapeHtml(item.requesterName || '匿名')}</span>
             <span>${escapeHtml(_requestDateText(item.createdAt))}</span>
           </div>
@@ -105,22 +112,19 @@ function _renderSongRequestList(items) {
           data-song-request-vote="${escapeHtml(String(item.id))}" ${voted ? 'disabled' : ''}>
           ${voted ? '参加済み' : '自分も聴きたい'}
         </button>
-        <div class="song-request-tools">
-          <div class="song-request-status-tabs" aria-label="歌唱ステータス">
-            ${_requestStatusButton(item.id, status, 'singable', '歌える')}
-            ${_requestStatusButton(item.id, status, 'practicing', '練習中')}
-            ${_requestStatusButton(item.id, status, 'unregistered', '未登録')}
-          </div>
-          <button class="song-request-mini" type="button" data-song-request-edit="${escapeHtml(String(item.id))}">編集</button>
-          <button class="song-request-mini danger" type="button" data-song-request-delete="${escapeHtml(String(item.id))}">削除</button>
-        </div>
+        ${own && _canCancel(item) ? `<button class="song-request-cancel" type="button" data-song-request-cancel="${escapeHtml(String(item.id))}">取り消す</button>` : ''}
       </article>`;
   }).join('');
 }
 
-function _requestStatusButton(id, current, value, label) {
-  return `<button class="song-request-status-btn${current === value ? ' active' : ''}" type="button"
-    data-song-request-status="${escapeHtml(String(id))}" data-status="${value}">${label}</button>`;
+/** ほかの人の投票後と対応開始後は取り消せない（最終的な判断はサーバーが行う） */
+function _canCancel(item) {
+  return Number(item.voteCount || 0) <= 1 && (item.status || 'unregistered') === 'unregistered';
+}
+
+/** 共有APIに届かず、この端末だけに残っているリクエストか */
+function _isLocalRequest(id) {
+  return readLocalRequests().some(item => Number(item.id) === Number(id));
 }
 
 function _requestDateText(value) {
@@ -164,19 +168,9 @@ export async function handleSongRequestsClick(e) {
     await _voteSongRequest(vote);
     return;
   }
-  const status = e.target.closest('[data-song-request-status]');
-  if (status) {
-    await _updateSongRequest(status.dataset.songRequestStatus, { status: status.dataset.status });
-    return;
-  }
-  const edit = e.target.closest('[data-song-request-edit]');
-  if (edit) {
-    await _editSongRequest(Number(edit.dataset.songRequestEdit));
-    return;
-  }
-  const del = e.target.closest('[data-song-request-delete]');
-  if (del) {
-    await _deleteSongRequest(Number(del.dataset.songRequestDelete));
+  const cancel = e.target.closest('[data-song-request-cancel]');
+  if (cancel) {
+    await _cancelSongRequest(Number(cancel.dataset.songRequestCancel));
   }
 }
 
@@ -200,7 +194,8 @@ async function _submitSongRequest(button) {
   button.disabled = true;
   button.textContent = '追加中…';
   try {
-    const created = await _postSongRequest({ title, artist, note, requesterName });
+    const { item: created, ownerKey } = await _postSongRequest({ title, artist, note, requesterName });
+    saveOwnerKey(created.id, ownerKey);
     _requestItems = _sortByVotes([created, ...(_requestItems || readRequestCache())]);
     writeRequestCache(_requestItems);
     _requestError = '';
@@ -248,58 +243,33 @@ async function _voteSongRequest(button) {
   }
 }
 
-async function _editSongRequest(id) {
-  const item = (_requestItems || readRequestCache()).find(x => Number(x.id) === Number(id));
-  if (!item) return;
-  const title = prompt('リクエスト曲', item.title || '');
-  if (title === null) return;
-  const artist = prompt('アーティスト名', item.artist || '');
-  if (artist === null) return;
-  await _updateSongRequest(id, { title, artist });
-}
-
-async function _deleteSongRequest(id) {
-  const item = (_requestItems || readRequestCache()).find(x => Number(x.id) === Number(id));
-  if (!item || !confirm(`「${item.title}」を削除しますか？`)) return;
-  try {
-    await requestApi(`/api/song-requests/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    _requestError = '';
-  } catch (err) {
-    if (err instanceof RequestRejected) {
-      _requestError = `削除できませんでした：${err.message}`;
+/** 自分の投稿を取り消す。取り消せるかどうかはサーバーが判断する */
+async function _cancelSongRequest(id) {
+  const items = _requestItems || readRequestCache();
+  const item = items.find(x => Number(x.id) === id);
+  if (!item || !confirm(`「${item.title}」のリクエストを取り消しますか？`)) return;
+  const ownerKey = readOwnerKey(id);
+  if (ownerKey) {
+    try {
+      await requestApi(`/api/song-requests/${id}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ownerKey }),
+      });
+    } catch (err) {
+      _requestError = err instanceof RequestRejected
+        ? `取り消せませんでした：${err.message}`
+        : '通信できないため取り消せませんでした。時間をおいて試してください';
       refreshSongRequests();
       return;
     }
-    writeLocalRequests(readLocalRequests().filter(x => Number(x.id) !== Number(id)));
-    _requestError = '共有APIに接続できないため、この端末上で削除しました';
+    forgetOwnerKey(id);
+  } else {
+    writeLocalRequests(readLocalRequests().filter(x => Number(x.id) !== id));
   }
-  _requestItems = (_requestItems || readRequestCache()).filter(x => Number(x.id) !== Number(id));
+  _requestError = '';
+  _requestItems = items.filter(x => Number(x.id) !== id);
   writeRequestCache(_requestItems);
-  refreshSongRequests();
-}
-
-async function _updateSongRequest(id, patch) {
-  try {
-    const res = await requestApi(`/api/song-requests/${encodeURIComponent(id)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    const json = await res.json();
-    _requestItems = (_requestItems || readRequestCache()).map(item =>
-      Number(item.id) === Number(id) ? json.item : item);
-    writeRequestCache(_requestItems);
-    _requestError = '';
-  } catch (err) {
-    if (err instanceof RequestRejected) {
-      _requestError = `変更できませんでした：${err.message}`;
-    } else {
-      _requestItems = (_requestItems || readLocalRequests()).map(item =>
-        Number(item.id) === Number(id) ? { ...item, ...patch } : item);
-      writeLocalRequests(_requestItems);
-      _requestError = '共有APIに接続できないため、この端末上で変更しました';
-    }
-  }
   refreshSongRequests();
 }
 
@@ -315,8 +285,7 @@ async function _postSongRequest(input) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  const json = await res.json();
-  return json.item;
+  return res.json();
 }
 
 async function _postSongRequestVote(id) {
