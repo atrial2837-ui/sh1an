@@ -31,20 +31,62 @@ export class D1SongRequestRepository {
    * @param {string} [props.artist]
    * @param {string|null} [props.note]
    * @param {string|null} [props.requesterName]
+   * @param {string} props.ownerKeyHash - 投稿者の取り消しキーのハッシュ
    * @returns {Promise<SongRequest>}
    */
-  async insert({ title, artist = '', note = null, requesterName = null }) {
+  async insert({ title, artist = '', note = null, requesterName = null, ownerKeyHash }) {
     const row = await this.client.queryFirst(
       `INSERT INTO song_requests
-         (title, artist, note, requester_name)
-       VALUES (?, ?, ?, ?)
+         (title, artist, note, requester_name, owner_key_hash)
+       VALUES (?, ?, ?, ?, ?)
        RETURNING *`,
       title,
       artist,
       note,
       requesterName,
+      ownerKeyHash,
     );
     return toEntity(row);
+  }
+
+  /**
+   * @param {number} id
+   * @returns {Promise<SongRequest|null>}
+   */
+  async findById(id) {
+    const row = await this.client.queryFirst(`SELECT * FROM song_requests WHERE id = ?`, id);
+    return row ? toEntity(row) : null;
+  }
+
+  /**
+   * @param {number} id
+   * @param {string} ownerKeyHash
+   * @returns {Promise<boolean>}
+   */
+  async isOwnedBy(id, ownerKeyHash) {
+    return Boolean(await this.client.queryFirst(
+      `SELECT id FROM song_requests WHERE id = ? AND owner_key_hash = ?`,
+      id,
+      ownerKeyHash,
+    ));
+  }
+
+  /**
+   * 投稿者本人の未対応リクエストだけを削除する。
+   *
+   * @param {number} id
+   * @param {{ ownerKeyHash: string, maxVotes: number }} condition
+   * @returns {Promise<boolean>}
+   */
+  async deleteOwned(id, { ownerKeyHash, maxVotes }) {
+    const result = await this.client.run(
+      `DELETE FROM song_requests
+       WHERE id = ? AND owner_key_hash = ? AND vote_count <= ? AND status = 'unregistered'`,
+      id,
+      ownerKeyHash,
+      maxVotes,
+    );
+    return Number(result.meta?.changes || 0) > 0;
   }
 
   /**

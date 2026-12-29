@@ -110,3 +110,20 @@ export function hasRequestVote(id) {
 export function markRequestVoted(id) {
   try { localStorage.setItem(_requestVoteKey(id), '1'); } catch (_) {}
 }
+
+/* 自分の投稿を取り消すためのキー。サーバーはハッシュしか持たないので、
+   このブラウザから消えると自分では取り消せなくなる。 */
+
+const _ownerKeyName = (id) => `sh1an-song-request-owner:${id}`;
+
+export function readOwnerKey(id) {
+  try { return localStorage.getItem(_ownerKeyName(id)) || ''; } catch (_) { return ''; }
+}
+
+export function saveOwnerKey(id, key) {
+  try { localStorage.setItem(_ownerKeyName(id), key); } catch (_) {}
+}
+
+export function forgetOwnerKey(id) {
+  try { localStorage.removeItem(_ownerKeyName(id)); } catch (_) {}
+}

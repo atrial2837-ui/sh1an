@@ -13,6 +13,7 @@ import {
   D1RestSongChannelStatsRepository,
   D1RestTimestampRepository,
 } from '../d1-rest/index.js';
+import { D1SongRequestRepository } from '../d1-worker/d1-song-request-repository.js';
 import { SystemClock } from '../clock/system-clock.js';
 import { FetchSpreadsheetGateway } from '../spreadsheet/fetch-spreadsheet-gateway.js';
 
@@ -29,6 +30,7 @@ export function createD1RestDeps(config) {
     streamSongs: new D1RestStreamSongRepository(client),
     stats: new D1RestSongChannelStatsRepository(client),
     timestamps: new D1RestTimestampRepository(client),
+    songRequests: new D1SongRequestRepository(client),
     spreadsheet: new FetchSpreadsheetGateway(),
     clock: new SystemClock(),
   };

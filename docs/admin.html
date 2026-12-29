@@ -6,10 +6,10 @@
 <title>歌枠管理｜sh1an 歌唱データベース</title>
 <meta name="robots" content="noindex">
 <link rel="icon" type="image/svg+xml" href="assets/site-icon.svg">
-<link rel="stylesheet" href="css/theme.css?v=d2527b8359">
-<link rel="stylesheet" href="css/components.css?v=d2527b8359">
-<link rel="stylesheet" href="css/views.css?v=d2527b8359">
-<link rel="stylesheet" href="css/admin.css?v=d2527b8359">
+<link rel="stylesheet" href="css/theme.css?v=6fc2ce3191">
+<link rel="stylesheet" href="css/components.css?v=6fc2ce3191">
+<link rel="stylesheet" href="css/views.css?v=6fc2ce3191">
+<link rel="stylesheet" href="css/admin.css?v=6fc2ce3191">
 </head>
 <body>
 <header class="topbar">
@@ -36,6 +36,7 @@
     <a href="#overview" data-label="概要">概要<span class="admin-nav-mark" id="nav-unpublished" title="公開サイトに未反映の変更があります" hidden>未反映</span></a>
     <a href="#issues" data-label="確認項目">確認項目<span class="admin-nav-count" id="nav-issues" hidden></span></a>
     <a href="#requests" data-label="申請">申請<span class="admin-nav-count" id="nav-requests" hidden></span></a>
+    <a href="#song-requests" data-label="曲リクエスト">曲リクエスト<span class="admin-nav-count" id="nav-song-requests" hidden></span></a>
     <p class="admin-nav-group">歌枠</p>
     <a href="#add" data-label="歌枠を追加">歌枠を追加</a>
     <a href="#edit" data-label="歌枠を編集">歌枠を編集</a>
@@ -151,6 +152,18 @@
         <div class="admin-table-wrap" id="ts-table-wrap">
           <p class="admin-note">読み込み中…</p>
         </div>
+      </section>
+    </div>
+
+    <div class="admin-view" data-view="song-requests" hidden>
+      <section class="admin-panel">
+        <div class="section-header">
+          <h2>曲リクエスト</h2>
+          <span class="badge" id="song-request-count">—</span>
+        </div>
+        <p class="admin-note">公開サイトの「プレイリスト → リクエスト」に届いた曲です。変更と削除はここだけでできます。</p>
+        <p class="admin-note" id="song-request-status" aria-live="polite"></p>
+        <div class="admin-table-wrap" id="song-request-table"></div>
       </section>
     </div>
 
@@ -452,6 +465,6 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="dist/admin.js?v=d2527b8359"></script>
+<script type="module" src="dist/admin.js?v=6fc2ce3191"></script>
 </body>
 </html>

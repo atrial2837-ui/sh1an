@@ -31,6 +31,10 @@ import { saveSetlist } from '../../usecase/save-setlist.js';
 import { listIncompleteSongs } from '../../usecase/list-incomplete-songs.js';
 import { deleteStream } from '../../usecase/delete-stream.js';
 import { findDuplicateSongs } from '../../usecase/find-duplicate-songs.js';
+import { listSongRequests } from '../../usecase/song-request/list-song-requests.js';
+import { updateSongRequest } from '../../usecase/song-request/update-song-request.js';
+import { NotFoundError } from '../../domain/error/not-found-error.js';
+import { songRequestToJson } from './song-request-presenter.js';
 
 /**
  * @typedef {import('./router.js').RouteContext} RouteContext
@@ -272,6 +276,30 @@ export function buildAdminRouter(options) {
     const body = (await readJsonBody(ctx.request)) || {};
     const updated = await updateTimestampTime(deps, { id, timeSeconds: body.timeSeconds });
     return jsonResponse({ ok: true, item: tsToJson(updated) });
+  }));
+
+  // ─── 楽曲リクエスト管理 ──────────────────────────────────────────────────
+
+  const SONG_REQUEST_RE = /^(?:.*\/)?song-requests\/(\d+)$/;
+  const songRequestId = (ctx) => Number(SONG_REQUEST_RE.exec(new URL(ctx.request.url).pathname)[1]);
+
+  router.get(p('/song-requests'), auth(async (ctx) => {
+    const items = await listSongRequests(getDeps(ctx), { limit: Number(ctx.query.get('limit')) || 100 });
+    return jsonResponse({ items: items.map(songRequestToJson) });
+  }));
+
+  /** 変更 — 本文: title / artist / status のうち変えるもの */
+  router.patch(SONG_REQUEST_RE, auth(async (ctx) => {
+    const { title, artist, status } = (await readJsonBody(ctx.request)) || {};
+    const item = await updateSongRequest(getDeps(ctx), songRequestId(ctx), { title, artist, status });
+    return jsonResponse({ ok: true, item: songRequestToJson(item) });
+  }));
+
+  router.delete(SONG_REQUEST_RE, auth(async (ctx) => {
+    if (!await getDeps(ctx).songRequests.delete(songRequestId(ctx))) {
+      throw new NotFoundError('リクエストが見つかりません');
+    }
+    return jsonResponse({ ok: true });
   }));
 
   if (includeIndexPage && renderIndexPage) {
