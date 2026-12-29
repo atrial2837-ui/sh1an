@@ -5621,8 +5621,9 @@ body.nav-top .db-sidebar-profile { display: none !important; }
   height: 100% !important;
   aspect-ratio: unset !important;
   min-height: unset !important;
+  /* YouTube の画像は上下に黒帯の入った 4:3。16:9 の枠の中央に合わせると黒帯だけが切れる */
   object-fit: cover !important;
-  object-position: center top !important;
+  object-position: center !important;
 }
 .dashboard-latest-card .latest-stream-body {
   flex: unset !important;
@@ -5801,6 +5802,8 @@ body.nav-top .db-sidebar-profile { display: none !important; }
 }
 
 .dashboard-latest-card .latest-stream-thumb {
+  /* 右の曲リストの高さまで引き伸ばすと 16:9 が崩れる */
+  align-self: start !important;
   aspect-ratio: 16 / 9 !important;
   min-height: 0 !important;
 }
@@ -5812,6 +5815,7 @@ body.nav-top .db-sidebar-profile { display: none !important; }
 
 .dashboard-latest-card .latest-stream-body h3 {
   font-size: clamp(15px, 1.15vw, 19px) !important;
+  overflow-wrap: anywhere;
   line-height: 1.35 !important;
 }
 
