@@ -1,13 +1,13 @@
 /**
  * @module admin/song-panel
- * @description 「キー・ジャンル管理」パネル。曲情報の編集、同期、未設定曲、重複の統合。
+ * @description 「曲の管理」パネル。曲情報の編集、同期、未設定曲、重複の統合。
  */
 
 import { GENRE_LIST } from '../domain-compat.js';
 import { $, adminApi, errorText, escapeHtml, showConfirm } from './ui.js';
 
 const KEY_PRESETS = ['原キー', ...[-9, -8, -7, -6, -5, -4, -3, -2, -1].map(String), ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `+${n}`)];
-const REGENERATE_NOTE = '公開サイトに出すには「静的データ生成を開始」を押してください。';
+const REGENERATE_NOTE = '公開サイトに出すには、概要の「静的データ生成を開始」を押してください。';
 
 const songLabel = (song) => `${song.title}${song.artist ? ` / ${song.artist}` : ''}`;
 const splitKeys = (value) => String(value || '').split(',').map((k) => k.trim()).filter(Boolean);
@@ -166,7 +166,7 @@ function initSearch() {
       status.textContent = errorText(error);
     }
   };
-  onSubmit($('#song-query'), $('#search-songs'), search);
+  $('#song-search-form').addEventListener('submit', (event) => { event.preventDefault(); search(); });
   bindSongTable(box, status, (song, mergedInto) => {
     if (mergedInto) box.querySelector(`[data-song-id="${song.id}"]`)?.remove();
   });

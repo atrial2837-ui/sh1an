@@ -15,6 +15,7 @@ import {
   summarizeIssues,
   toggleIgnored,
 } from './issue-review.js';
+import { setNavCount } from './nav.js';
 
 const IGNORED_ISSUES_KEY = 'adminIgnoredIssues';
 /** 一覧に一度に描く行数。多すぎると表が重くなるため上限を設ける */
@@ -48,11 +49,31 @@ function _issueRowHtml(issue, isIgnored) {
 }
 
 /**
- * データ品質の要約と指摘の表を描き直す。
- * @param {object|null} data - 公開データ。null なら直前の指摘を使って再描画する
+ * 公開データを調べ直して表示する。
+ * @param {object|null} data - 公開データ。取得できていなければ null
  */
 export function renderQuality(data) {
-  if (data) _qualityIssues = collectDatasetIssues(data);
+  if (!data) {
+    $('#quality-badge').textContent = '取得できません';
+    $('#quality-summary').innerHTML = '<p class="admin-note">公開データを取得できませんでした</p>';
+    $('#quality-rows').innerHTML = '<tr><td colspan="4">公開データを取得できませんでした</td></tr>';
+    return;
+  }
+  _qualityIssues = collectDatasetIssues(data);
+  _render();
+}
+
+/** 種別の選択肢を、いま残っている指摘に合わせる。 */
+function _renderTypeOptions(summary) {
+  const select = $('#issue-type');
+  const keep = select.value;
+  select.innerHTML = '<option value="">すべて</option>' + Object.entries(summary)
+    .map(([type, count]) => `<option value="${escapeHtml(type)}">${escapeHtml(type)}（${formatNumber(count)}件）</option>`).join('');
+  select.value = keep in summary ? keep : '';
+  return select.value;
+}
+
+function _render() {
   const issues = _qualityIssues;
 
   // 直った指摘の鍵は捨てる。残すと、同じ内容が再発したときに黙って隠れてしまう
@@ -60,6 +81,7 @@ export function renderQuality(data) {
   _saveIgnoredIssues(ignoredKeys);
 
   const { active, ignored } = partitionIssues(issues, ignoredKeys);
+  setNavCount('nav-issues', active.length);
   const summary = summarizeIssues(active);
   const severe = active.filter((issue) => ['履歴未確認', '曲数不一致'].includes(issue.type)).length;
 
@@ -77,11 +99,14 @@ export function renderQuality(data) {
   if (countEl) countEl.textContent = ignored.length ? `確認済み ${ignored.length}件` : '';
 
   const showIgnored = !!$('#issue-show-ignored')?.checked;
-  const hidden = active.length - ROW_LIMIT;
+  const type = _renderTypeOptions(summary);
+  const isShown = (issue) => !type || issue.type === type;
+  const shown = active.filter(isShown);
+  const hidden = shown.length - ROW_LIMIT;
   const rows = [
-    ...active.slice(0, ROW_LIMIT).map((issue) => _issueRowHtml(issue, false)),
+    ...shown.slice(0, ROW_LIMIT).map((issue) => _issueRowHtml(issue, false)),
     ...(hidden > 0 ? [`<tr class="issue-more"><td colspan="4">ほか ${formatNumber(hidden)}件</td></tr>`] : []),
-    ...(showIgnored ? ignored.map((issue) => _issueRowHtml(issue, true)) : []),
+    ...(showIgnored ? ignored.filter(isShown).map((issue) => _issueRowHtml(issue, true)) : []),
   ];
   $('#quality-rows').innerHTML = rows.join('')
     || `<tr><td colspan="4">${ignored.length ? 'すべて確認済みです' : '大きな問題は見つかりませんでした'}</td></tr>`;
@@ -93,15 +118,16 @@ export function initIssuePanel() {
     const btn = event.target.closest('[data-issue-key]');
     if (!btn) return;
     _saveIgnoredIssues(toggleIgnored(_loadIgnoredIssues(), btn.dataset.issueKey));
-    renderQuality(null);
+    _render();
   });
 
-  $('#issue-show-ignored')?.addEventListener('change', () => renderQuality(null));
+  $('#issue-show-ignored').addEventListener('change', _render);
+  $('#issue-type').addEventListener('change', _render);
 
   $('#issue-reset-btn')?.addEventListener('click', async () => {
     if (!_loadIgnoredIssues().length) return;
     if (!(await showConfirm('確認済みをすべて戻します。よろしいですか？'))) return;
     _saveIgnoredIssues([]);
-    renderQuality(null);
+    _render();
   });
 }

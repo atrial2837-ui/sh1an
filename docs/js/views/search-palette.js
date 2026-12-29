@@ -8,12 +8,13 @@ import { state } from '../store.js';
 import { escapeHtml, fmtDate } from '../utils.js';
 import { search as searchSongs } from '../search.js';
 import { icon } from '../icons.js';
+import { normalize } from '../domain-compat.js';
+import { loadMusicVideos, videoTypeLabel, searchMusicVideos, searchTokens } from '../shared/music-library.js';
 
 let _active = -1;   // 現在ハイライトされている行インデックス
 let _flat   = [];   // キーボード選択用フラット配列
 let _onAction = null; // 選択時コールバック
-let _musicVideos = null;
-let _musicPromise = null;
+let _musicVideos = [];
 
 // ──────────────────────────────────────────────────────────────────────────────
 // 公開 API
@@ -80,7 +81,8 @@ export function openSearchPalette() {
     input.select();
   }
   _render('');
-  _ensureMusicVideos().then(() => {
+  loadMusicVideos().then(videos => {
+    _musicVideos = videos;
     if (!isSearchPaletteOpen()) return;
     const current = document.getElementById('omni-input')?.value || '';
     if (current.trim()) _render(current);
@@ -144,7 +146,7 @@ function _render(rawQuery) {
 
   const songs   = state.data?.songs || [];
   const streams = state.data?.streams || [];
-  const videos  = _musicVideos || [];
+  const videos  = _musicVideos;
   const q = _norm(rawQuery);
   let html = '';
   let idx = 0;
@@ -186,7 +188,8 @@ function _render(rawQuery) {
 
   // ── 歌みた・オリ曲動画 ────────────────────────────────────────────────────
   if (videos.length) {
-    const matchedVideos = videos.filter(v => _musicMatches(v, rawQuery)).slice(0, 6);
+    // 区切り文字だけの検索語は全件扱いになるので除く
+    const matchedVideos = searchTokens(rawQuery).length ? searchMusicVideos(videos, rawQuery).slice(0, 6) : [];
     if (matchedVideos.length) {
       html += _sectionLabel('video', '歌みた・オリ曲');
       for (const video of matchedVideos) {
@@ -267,7 +270,7 @@ function _songItem(song, idx, q) {
 }
 
 function _musicVideoItem(video, idx, q) {
-  const badge = _musicTypeLabel(video);
+  const badge = videoTypeLabel(video);
   const sub = video.originalArtist || video.character || badge;
   return `<div class="omni-item" role="option" aria-selected="false" data-omni-idx="${idx}">
     <span class="omni-item-icon">${icon('video')}</span>
@@ -276,51 +279,6 @@ function _musicVideoItem(video, idx, q) {
       <span class="omni-item-meta">${escapeHtml(badge)}${sub ? ' · ' + escapeHtml(sub) : ''} · 動画で見る</span>
     </div>
   </div>`;
-}
-
-function _ensureMusicVideos() {
-  if (_musicVideos !== null) return Promise.resolve(_musicVideos);
-  if (_musicPromise) return _musicPromise;
-  _musicPromise = fetch('/data/music.json', { cache: 'no-store' })
-    .then(res => res.ok ? res.json() : Promise.reject(new Error(`music.json ${res.status}`)))
-    .then(json => {
-      _musicVideos = Array.isArray(json?.videos) ? json.videos : [];
-      return _musicVideos;
-    })
-    .catch(() => {
-      _musicVideos = [];
-      return _musicVideos;
-    });
-  return _musicPromise;
-}
-
-function _musicMatches(video, rawQuery) {
-  const tokens = _queryTokens(rawQuery);
-  if (!tokens.length) return false;
-  const haystack = _musicSearchText(video);
-  return tokens.every(token => haystack.includes(token));
-}
-
-function _musicSearchText(video) {
-  const title = video.title || '';
-  const slashParts = title.split(/[\/／|｜]/).map(s => s.trim()).filter(Boolean);
-  return _norm([
-    title,
-    ...slashParts,
-    video.originalArtist,
-    video.character,
-    video.type,
-    _musicTypeLabel(video),
-  ].filter(Boolean).join(' '));
-}
-
-function _musicTypeLabel(video) {
-  switch (video?.type) {
-    case 'cover': return '歌みた';
-    case 'office': return 'Re:AcTオリ曲';
-    case 'character': return 'キャラソン';
-    default: return 'オリ曲';
-  }
 }
 
 function _queryTokens(query) {
@@ -339,11 +297,7 @@ function _tokensMatch(query, text) {
 }
 
 function _norm(s) {
-  return String(s || '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalize(s).toLowerCase();
 }
 
 function _hl(escaped, q) {

@@ -3,13 +3,14 @@ import { normalize, escapeHtml, escapeRegExp, parseDateIso, formatDateRaw, forma
 
 export { $, $$, normalize, escapeHtml, escapeRegExp, parseDateIso, formatDateRaw, formatMonth, monthKey, daysClass };
 
-export const TODAY = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
+// 起動時のクエリ。タブ切替で URL が書き換わる前の値（共有リンクの復元用）
+export const INITIAL_SEARCH = typeof window === 'undefined' ? '' : window.location.search;
+
+const TODAY = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; })();
 
 export const songKey = (title, artist) => buildSongKey(title, artist);
 
 export const daysSince = (date, today = TODAY) => domainDaysSince(date, today);
-
-export const parseDate = parseDateIso;
 
 export const fmtDate = formatDateRaw;
 
@@ -42,18 +43,6 @@ export const debounce = (fn, ms = 150) => {
     t = setTimeout(() => fn(...args), ms);
   };
 };
-
-export const groupBy = (arr, fn) => {
-  const m = new Map();
-  for (const x of arr) {
-    const k = fn(x);
-    if (!m.has(k)) m.set(k, []);
-    m.get(k).push(x);
-  }
-  return m;
-};
-
-export const sumBy = (arr, fn) => arr.reduce((s, x) => s + (fn(x) || 0), 0);
 
 export const formatNumber = (n) => Number(n || 0).toLocaleString();
 

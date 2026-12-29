@@ -39,7 +39,7 @@ export async function adminFetch(method, path, body) {
   } catch (_) {
     throw new Error(`APIの応答を読み取れませんでした（HTTP ${res.status}）`);
   }
-  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { data });
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { data, status: res.status });
   return data;
 }
 

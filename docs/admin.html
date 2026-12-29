@@ -6,10 +6,10 @@
 <title>歌枠管理｜sh1an 歌唱データベース</title>
 <meta name="robots" content="noindex">
 <link rel="icon" type="image/svg+xml" href="assets/site-icon.svg">
-<link rel="stylesheet" href="css/theme.css?v=547208d47c">
-<link rel="stylesheet" href="css/components.css?v=547208d47c">
-<link rel="stylesheet" href="css/views.css?v=547208d47c">
-<link rel="stylesheet" href="css/admin.css?v=547208d47c">
+<link rel="stylesheet" href="css/theme.css?v=e3513d5444">
+<link rel="stylesheet" href="css/components.css?v=e3513d5444">
+<link rel="stylesheet" href="css/views.css?v=e3513d5444">
+<link rel="stylesheet" href="css/admin.css?v=e3513d5444">
 </head>
 <body>
 <header class="topbar">
@@ -18,7 +18,6 @@
       <img class="brand-icon" src="assets/site-icon.svg" alt="" width="28" height="28">
       <span class="brand-text">
         <span class="brand-title">歌枠管理</span>
-        <span class="brand-sub">Cloudflare D1 / GitHub Actions</span>
       </span>
     </a>
     <div class="topbar-actions">
@@ -32,197 +31,321 @@
 </header>
 
 <main class="container admin-main">
-  <section class="admin-hero">
-    <div>
-      <h1>歌枠管理</h1>
-      <p>歌枠追加、キー・ジャンル同期、公開用の静的データ生成をここから実行できます。</p>
-    </div>
-    <button class="btn primary" id="refresh-status" type="button">再チェック</button>
-  </section>
+  <nav class="admin-nav" aria-label="管理メニュー">
+    <p class="admin-nav-group">状況</p>
+    <a href="#overview" data-label="概要">概要<span class="admin-nav-mark" id="nav-unpublished" title="公開サイトに未反映の変更があります" hidden>未反映</span></a>
+    <a href="#issues" data-label="確認項目">確認項目<span class="admin-nav-count" id="nav-issues" hidden></span></a>
+    <a href="#requests" data-label="申請">申請<span class="admin-nav-count" id="nav-requests" hidden></span></a>
+    <p class="admin-nav-group">歌枠</p>
+    <a href="#add" data-label="歌枠を追加">歌枠を追加</a>
+    <a href="#edit" data-label="歌枠を編集">歌枠を編集</a>
+    <a href="#marker" data-label="打刻">打刻</a>
+    <p class="admin-nav-group">曲・動画</p>
+    <a href="#songs" data-label="曲の管理">曲の管理</a>
+    <a href="#videos" data-label="動画の管理">動画の管理</a>
+  </nav>
 
-  <section class="admin-panel">
-    <div class="section-header">
-      <h2>歌枠追加</h2>
-      <span class="badge accent" id="stream-mode-badge">D1更新</span>
-    </div>
-    <div class="admin-form-grid">
-      <label>管理トークン<input id="admin-token" type="password" autocomplete="current-password" placeholder="ADMIN_TOKENを設定した場合だけ入力"></label>
-      <label>チャンネル<select id="channel"></select></label>
-      <label>配信日<input id="streamed-on" type="date"></label>
-      <label>枠番号<input id="source-index" type="number" min="1" placeholder="空なら自動採番"></label>
-      <label>配信タイトル<input id="stream-title" type="text"></label>
-      <label>URL<input id="stream-url" type="url" placeholder="https://..."></label>
-    </div>
-    <label class="admin-field-full">曲リスト<textarea id="songs-text" placeholder="曲名 / アーティスト&#10;曲名 / アーティスト | +2 | アニソン"></textarea></label>
-    <div class="admin-actions">
-      <button class="btn ghost" id="preview-stream" type="button">プレビュー</button>
-      <button class="btn primary" id="submit-stream" type="button">D1に登録</button>
-    </div>
-    <p class="admin-note" id="stream-status"></p>
-    <div id="preview-box"></div>
-  </section>
+  <div class="admin-views">
+    <div class="admin-view" data-view="overview">
+      <section class="admin-panel">
+        <div class="section-header">
+          <h2>公開サイトへの反映</h2>
+          <span class="badge" id="api-badge">確認中</span>
+          <button class="btn ghost admin-header-action" id="refresh-status" type="button">再チェック</button>
+        </div>
+        <div class="admin-table-wrap">
+          <table class="admin-table site-compare">
+            <thead><tr><th>項目</th><th>登録済み（D1）</th><th>公開サイト</th></tr></thead>
+            <tbody id="site-compare-rows"><tr><td colspan="3">確認中</td></tr></tbody>
+          </table>
+        </div>
+        <p class="admin-note" id="api-detail" aria-live="polite"></p>
+        <div class="admin-actions">
+          <button class="btn primary" id="generate-static-data" type="button">静的データ生成を開始</button>
+        </div>
+        <p class="admin-note">登録・編集した内容は、このボタンを押して数分待つと公開サイトに出ます。</p>
+        <p class="admin-note admin-status" id="static-status" aria-live="polite"></p>
+      </section>
 
-  <section class="admin-panel" id="stream-edit-section">
-    <div class="section-header">
-      <h2>歌枠・セトリ編集</h2>
-      <span class="badge" id="stream-edit-badge">選択中なし</span>
-    </div>
-    <p class="admin-note">チャンネルを選んで読み込むと、登録済みの歌枠を選んで配信情報とセトリを編集・削除できます。</p>
-    <div class="admin-form-grid">
-      <label>チャンネル<select id="edit-channel"></select></label>
-      <label>歌枠<select id="stream-select" disabled><option value="">先に読み込んでください</option></select></label>
-    </div>
-    <div class="admin-actions">
-      <button class="btn ghost" id="load-streams" type="button">歌枠を読み込む</button>
-    </div>
-    <p class="admin-note" id="stream-edit-status" aria-live="polite"></p>
+      <section class="admin-panel" id="channel-panel" hidden>
+        <div class="section-header"><h2>チャンネル別（公開サイト）</h2></div>
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead><tr><th>チャンネル</th><th>曲</th><th>歌枠</th><th>総歌唱</th><th>最新</th></tr></thead>
+            <tbody id="channel-rows"></tbody>
+          </table>
+        </div>
+      </section>
 
-    <div id="stream-edit-wrap" hidden>
-      <div class="admin-subtabs">
-        <button class="btn ghost is-active" data-stab="info" type="button">配信情報</button>
-        <button class="btn ghost" data-stab="setlist" type="button">セトリ</button>
-      </div>
+      <section class="admin-panel">
+        <div class="section-header">
+          <h2>データ品質</h2>
+          <span class="badge" id="quality-badge">確認中</span>
+          <a class="btn ghost admin-header-action" href="#issues">確認項目を見る</a>
+        </div>
+        <div class="admin-status-list" id="quality-summary"><p class="admin-note">確認中</p></div>
+      </section>
 
-      <div id="stab-info">
+      <details class="admin-panel admin-details">
+        <summary>更新手順</summary>
+        <ol class="admin-steps">
+          <li>歌枠の追加・編集、曲の修正などをこの画面で行う。</li>
+          <li>「静的データ生成を開始」を押す。GitHub Actions が <code>docs/data/*.json</code> を作り直す。</li>
+          <li>数分後に「再チェック」を押し、「件数一致」になっていれば完了。</li>
+        </ol>
+      </details>
+
+      <details class="admin-panel admin-details" id="connection-settings">
+        <summary>接続設定</summary>
         <div class="admin-form-grid">
-          <label>配信日<input id="edit-streamed-on" type="date"></label>
-          <label>枠番号<input id="edit-source-index" type="number" min="1"></label>
-          <label>配信タイトル<input id="edit-stream-title" type="text"></label>
-          <label>URL<input id="edit-stream-url" type="url" placeholder="https://..."></label>
+          <label>管理トークン<input id="admin-token" type="password" autocomplete="current-password" placeholder="ADMIN_TOKENを設定した場合だけ入力"></label>
         </div>
-        <div class="admin-actions">
-          <button class="btn primary" id="save-stream-meta" type="button">配信情報を保存</button>
-          <button class="btn danger" id="delete-stream" type="button">この歌枠を削除</button>
-        </div>
-        <p class="admin-note" id="stream-meta-status" aria-live="polite"></p>
-      </div>
+        <p class="admin-note">この画面は Cloudflare Access で保護し、D1 と GitHub 用の Secret を Cloudflare Pages に設定して使います。</p>
+      </details>
+    </div>
 
-      <div id="stab-setlist" hidden>
-        <p class="admin-note" id="setlist-count"></p>
-        <div id="setlist-rows-wrap"></div>
-        <div class="admin-actions">
-          <button class="btn ghost" id="add-setlist-row-btn" type="button">＋ 曲を追加</button>
-          <button class="btn ghost" id="toggle-setlist-text-btn" type="button" aria-expanded="false" aria-controls="setlist-text-box">テキストで一括編集</button>
+    <div class="admin-view" data-view="issues" hidden>
+      <section class="admin-panel">
+        <div class="section-header">
+          <h2>確認が必要な項目</h2>
+          <span class="badge" id="issue-count">—</span>
         </div>
-        <div id="setlist-text-box" hidden>
-          <label class="admin-field-full">曲リスト（1行に1曲）<textarea id="edit-songs-text" rows="12" placeholder="曲名 / アーティスト&#10;曲名 / アーティスト | +2 | アニソン"></textarea></label>
+        <p class="admin-note">直さなくてよい指摘（同じ曲を2回歌った枠など）は「確認済み」にすると一覧から隠せます。確認済みの記録はこのブラウザにだけ保存されます。</p>
+        <div class="issue-tools">
+          <label class="issue-type">種別<select id="issue-type"><option value="">すべて</option></select></label>
+          <label class="admin-check"><input id="issue-show-ignored" type="checkbox"> 確認済みも表示する</label>
+          <span class="admin-note" id="issue-ignored-count"></span>
+          <button class="btn ghost" id="issue-reset-btn" type="button">確認済みをすべて戻す</button>
+        </div>
+        <div class="admin-table-wrap admin-scroll">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>種別</th>
+                <th>場所</th>
+                <th>内容</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="quality-rows">
+              <tr><td colspan="4">読み込み中</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="admin-view" data-view="requests" hidden>
+      <section class="admin-panel">
+        <div class="section-header">
+          <h2>タイムスタンプ申請</h2>
+          <span class="badge" id="ts-count">—</span>
+        </div>
+        <div class="admin-actions">
+          <button class="btn ghost ts-filter-btn active" data-ts-filter="pending"  type="button">審査待ち</button>
+          <button class="btn ghost ts-filter-btn"        data-ts-filter="approved" type="button">承認済み</button>
+          <button class="btn ghost ts-filter-btn"        data-ts-filter="rejected" type="button">却下済み</button>
+          <button class="btn primary" id="ts-approve-all" type="button" disabled>表示中を一括承認</button>
+        </div>
+        <p class="admin-note" id="ts-status"></p>
+        <div class="admin-table-wrap" id="ts-table-wrap">
+          <p class="admin-note">読み込み中…</p>
+        </div>
+      </section>
+    </div>
+
+    <div class="admin-view" data-view="add" hidden>
+      <section class="admin-panel">
+        <div class="section-header">
+          <h2>歌枠を追加</h2>
+        </div>
+        <div class="admin-form-grid">
+          <label>チャンネル<select id="channel"></select></label>
+          <label>配信日<input id="streamed-on" type="date"></label>
+          <label>枠番号<input id="source-index" type="number" min="1" placeholder="空なら自動採番"></label>
+          <label>配信タイトル<input id="stream-title" type="text"></label>
+          <label>URL<input id="stream-url" type="url" placeholder="https://..."></label>
+        </div>
+        <label class="admin-field-full">曲リスト<textarea id="songs-text" placeholder="曲名 / アーティスト&#10;曲名 / アーティスト | +2 | アニソン"></textarea></label>
+        <div class="admin-actions">
+          <button class="btn ghost" id="preview-stream" type="button">プレビュー</button>
+          <button class="btn primary" id="submit-stream" type="button">D1に登録</button>
+        </div>
+        <p class="admin-note" id="stream-status"></p>
+        <div id="preview-box"></div>
+      </section>
+    </div>
+
+    <div class="admin-view" data-view="edit" hidden>
+      <section class="admin-panel" id="stream-edit-section">
+        <div class="section-header">
+          <h2>歌枠を編集</h2>
+          <span class="badge" id="stream-edit-badge">選択中なし</span>
+        </div>
+        <p class="admin-note">歌枠を選ぶと、配信情報とセトリを編集・削除できます。</p>
+        <div class="admin-form-grid">
+          <label>チャンネル<select id="edit-channel"></select></label>
+          <label>歌枠<select id="stream-select" disabled><option value="">先に読み込んでください</option></select></label>
+        </div>
+        <div class="admin-actions">
+          <button class="btn ghost" id="load-streams" type="button">一覧を更新</button>
+        </div>
+        <p class="admin-note" id="stream-edit-status" aria-live="polite"></p>
+
+        <div id="stream-edit-wrap" hidden>
+          <div class="admin-subtabs">
+            <button class="btn ghost is-active" data-stab="info" type="button">配信情報</button>
+            <button class="btn ghost" data-stab="setlist" type="button">セトリ</button>
+          </div>
+
+          <div id="stab-info">
+            <div class="admin-form-grid">
+              <label>配信日<input id="edit-streamed-on" type="date"></label>
+              <label>枠番号<input id="edit-source-index" type="number" min="1"></label>
+              <label>配信タイトル<input id="edit-stream-title" type="text"></label>
+              <label>URL<input id="edit-stream-url" type="url" placeholder="https://..."></label>
+            </div>
+            <div class="admin-actions">
+              <button class="btn primary" id="save-stream-meta" type="button">配信情報を保存</button>
+              <button class="btn danger" id="delete-stream" type="button">この歌枠を削除</button>
+            </div>
+            <p class="admin-note" id="stream-meta-status" aria-live="polite"></p>
+          </div>
+
+          <div id="stab-setlist" hidden>
+            <p class="admin-note" id="setlist-count"></p>
+            <div id="setlist-rows-wrap"></div>
+            <div class="admin-actions">
+              <button class="btn ghost" id="add-setlist-row-btn" type="button">＋ 曲を追加</button>
+              <button class="btn ghost" id="toggle-setlist-text-btn" type="button" aria-expanded="false" aria-controls="setlist-text-box">テキストで一括編集</button>
+            </div>
+            <div id="setlist-text-box" hidden>
+              <label class="admin-field-full">曲リスト（1行に1曲）<textarea id="edit-songs-text" rows="12" placeholder="曲名 / アーティスト&#10;曲名 / アーティスト | +2 | アニソン"></textarea></label>
+              <div class="admin-actions">
+                <button class="btn ghost" id="apply-setlist-text-btn" type="button">テキストを反映</button>
+              </div>
+              <p class="admin-note">「テキストを反映」を押すと上の一覧に取り込みます。まだ保存はされません。</p>
+            </div>
+            <p class="admin-note">キーとジャンルは曲ごとの共通設定です。ここで変えると、同じ曲を歌ったほかの枠にも反映されます。</p>
+            <div class="admin-actions">
+              <button class="btn primary" id="save-setlist-btn" type="button">セトリを保存</button>
+              <button class="btn ghost" id="reset-setlist-btn" type="button">変更を取り消す</button>
+            </div>
+            <p class="admin-note" id="setlist-status" aria-live="polite"></p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="admin-view" data-view="marker" hidden>
+      <section class="admin-panel" id="marker-section">
+        <div class="section-header">
+          <h2>タイムスタンプ打刻</h2>
+          <span class="badge" id="marker-badge">選択中なし</span>
+        </div>
+        <p class="admin-note">
+          動画を見ながら、または固定コメントを貼り付けて、各曲の時刻を登録します。
+          サイトへ保存されるのは<strong>開始時刻だけ</strong>です。終了時刻はコメント用テキストに使います。
+        </p>
+        <div class="admin-form-grid">
+          <label>チャンネル<select id="marker-channel"></select></label>
+          <label>歌枠<select id="marker-stream" disabled><option value="">先に読み込んでください</option></select></label>
+        </div>
+        <label class="admin-check"><input id="marker-unregistered-only" type="checkbox" checked> 全曲登録済みの枠を隠す</label>
+        <div class="admin-actions">
+          <button class="btn ghost" id="marker-load-streams-btn" type="button">一覧を更新</button>
+          <button class="btn primary" id="marker-open-btn" type="button" disabled>この枠を開く</button>
+        </div>
+        <p class="admin-note" id="marker-status" aria-live="polite"></p>
+
+        <div id="marker-workspace" hidden>
+          <div class="marker-layout">
+            <div class="marker-player-col">
+              <div class="marker-player-frame"><div id="marker-player"></div></div>
+              <p class="admin-note marker-now">現在位置 <strong id="marker-current">0:00</strong> <span id="marker-duration"></span></p>
+              <div class="admin-actions marker-touch">
+                <button class="btn primary" id="marker-mark-start-btn" type="button">開始を打刻</button>
+                <button class="btn ghost" id="marker-mark-end-btn" type="button">終了を打刻</button>
+                <button class="btn ghost" id="marker-jump-btn" type="button">次の曲の目安へ</button>
+              </div>
+              <div class="marker-keys">
+                <div><kbd>Space</kbd> 選択中の曲の開始を打刻</div>
+                <div><kbd>E</kbd> 選択中の曲の終了を打刻</div>
+                <div><kbd>←</kbd><kbd>→</kbd> 5秒　<kbd>Shift</kbd>+ 30秒　<kbd>Ctrl</kbd>+ 5分</div>
+                <div><kbd>↑</kbd><kbd>↓</kbd> 前/次の曲を選ぶ　<kbd>J</kbd> 次の曲の目安へ</div>
+                <div><kbd>Backspace</kbd> 選択中の打刻を消す　<kbd>K</kbd> 再生/停止</div>
+              </div>
+            </div>
+
+            <div class="marker-list-col">
+              <div class="marker-meta" id="marker-meta"></div>
+              <div id="marker-rows-wrap"></div>
+              <p class="admin-note" id="marker-issues"></p>
+              <div class="admin-actions">
+                <button class="btn primary" id="marker-save-btn" type="button">サイトに開始時刻を保存</button>
+                <button class="btn ghost" id="marker-clear-btn" type="button">全部消す</button>
+              </div>
+              <p class="admin-note" id="marker-save-status" aria-live="polite"></p>
+            </div>
+          </div>
+
+          <hr class="admin-sep">
+          <h3 class="admin-subhead">固定コメントから取り込む</h3>
+          <p class="admin-note">YouTube の固定コメントをそのまま貼り付けて照合します。結果を確かめてから打刻表へ反映できます。</p>
+          <label class="admin-field-full">固定コメント<textarea id="marker-paste" rows="8" spellcheck="false" placeholder="0:00 start&#10;15:04 夜に駆ける / YOASOBI 19:20&#10;19:20 花に亡霊 / ヨルシカ 23:41"></textarea></label>
           <div class="admin-actions">
-            <button class="btn ghost" id="apply-setlist-text-btn" type="button">テキストを反映</button>
+            <button class="btn ghost" id="marker-paste-match-btn" type="button">照合する</button>
+            <button class="btn primary" id="marker-paste-apply-btn" type="button" disabled>打刻表に反映</button>
           </div>
-          <p class="admin-note">「テキストを反映」を押すと上の一覧に取り込みます。まだ保存はされません。</p>
-        </div>
-        <p class="admin-note">キーとジャンルは曲ごとの共通設定です。ここで変えると、同じ曲を歌ったほかの枠にも反映されます。</p>
-        <div class="admin-actions">
-          <button class="btn primary" id="save-setlist-btn" type="button">セトリを保存</button>
-          <button class="btn ghost" id="reset-setlist-btn" type="button">変更を取り消す</button>
-        </div>
-        <p class="admin-note" id="setlist-status" aria-live="polite"></p>
-      </div>
-    </div>
-  </section>
+          <p class="admin-note" id="marker-paste-status" aria-live="polite"></p>
+          <div id="marker-paste-preview"></div>
 
-  <section class="admin-panel" id="marker-section">
-    <div class="section-header">
-      <h2>タイムスタンプ打刻</h2>
-      <span class="badge" id="marker-badge">選択中なし</span>
-    </div>
-    <p class="admin-note">
-      動画を見ながら、または固定コメントを貼り付けて、各曲の時刻を登録します。
-      サイトへ保存されるのは<strong>開始時刻だけ</strong>です。終了時刻はコメント用テキストに使います。
-    </p>
-    <div class="admin-form-grid">
-      <label>チャンネル<select id="marker-channel"></select></label>
-      <label>歌枠<select id="marker-stream" disabled><option value="">先に読み込んでください</option></select></label>
-    </div>
-    <label class="admin-check"><input id="marker-unregistered-only" type="checkbox" checked> 全曲登録済みの枠を隠す</label>
-    <div class="admin-actions">
-      <button class="btn ghost" id="marker-load-streams-btn" type="button">歌枠を読み込む</button>
-      <button class="btn primary" id="marker-open-btn" type="button" disabled>この枠を開く</button>
-    </div>
-    <p class="admin-note" id="marker-status" aria-live="polite"></p>
-
-    <div id="marker-workspace" hidden>
-      <div class="marker-layout">
-        <div class="marker-player-col">
-          <div class="marker-player-frame"><div id="marker-player"></div></div>
-          <p class="admin-note marker-now">現在位置 <strong id="marker-current">0:00</strong> <span id="marker-duration"></span></p>
-          <div class="admin-actions marker-touch">
-            <button class="btn primary" id="marker-mark-start-btn" type="button">開始を打刻</button>
-            <button class="btn ghost" id="marker-mark-end-btn" type="button">終了を打刻</button>
-            <button class="btn ghost" id="marker-jump-btn" type="button">次の曲の目安へ</button>
+          <hr class="admin-sep">
+          <h3 class="admin-subhead">コメント用テキスト</h3>
+          <div class="admin-form-grid">
+            <label>行の形式<select id="marker-template"></select></label>
+            <label>時刻の表記<select id="marker-time-format">
+              <option value="auto">自動（1時間未満は m:ss）</option>
+              <option value="hms">常に h:mm:ss</option>
+              <option value="ms">常に m:ss</option>
+            </select></label>
+            <label>末尾に足す行（任意）<input id="marker-footer" type="text" placeholder="#歌枠"></label>
           </div>
-          <div class="marker-keys">
-            <div><kbd>Space</kbd> 選択中の曲の開始を打刻</div>
-            <div><kbd>E</kbd> 選択中の曲の終了を打刻</div>
-            <div><kbd>←</kbd><kbd>→</kbd> 5秒　<kbd>Shift</kbd>+ 30秒　<kbd>Ctrl</kbd>+ 5分</div>
-            <div><kbd>↑</kbd><kbd>↓</kbd> 前/次の曲を選ぶ　<kbd>J</kbd> 次の曲の目安へ</div>
-            <div><kbd>Backspace</kbd> 選択中の打刻を消す　<kbd>K</kbd> 再生/停止</div>
-          </div>
-        </div>
-
-        <div class="marker-list-col">
-          <div class="marker-meta" id="marker-meta"></div>
-          <div id="marker-rows-wrap"></div>
-          <p class="admin-note" id="marker-issues"></p>
+          <label class="admin-field-full">プレビュー（手直しできます）<textarea id="marker-comment" rows="12" spellcheck="false"></textarea></label>
           <div class="admin-actions">
-            <button class="btn primary" id="marker-save-btn" type="button">サイトに開始時刻を保存</button>
-            <button class="btn ghost" id="marker-clear-btn" type="button">全部消す</button>
+            <button class="btn primary" id="marker-copy-btn" type="button">コピー</button>
+            <button class="btn ghost" id="marker-regen-btn" type="button">打刻から作り直す</button>
           </div>
-          <p class="admin-note" id="marker-save-status" aria-live="polite"></p>
+          <p class="admin-note" id="marker-copy-status" aria-live="polite"></p>
         </div>
-      </div>
+      </section>
+    </div>
 
-      <hr class="admin-sep">
-      <h3 class="admin-subhead">固定コメントから取り込む</h3>
-      <p class="admin-note">YouTube の固定コメントをそのまま貼り付けて照合します。結果を確かめてから打刻表へ反映できます。</p>
-      <label class="admin-field-full">固定コメント<textarea id="marker-paste" rows="8" spellcheck="false" placeholder="0:00 start&#10;15:04 夜に駆ける / YOASOBI 19:20&#10;19:20 花に亡霊 / ヨルシカ 23:41"></textarea></label>
-      <div class="admin-actions">
-        <button class="btn ghost" id="marker-paste-match-btn" type="button">照合する</button>
-        <button class="btn primary" id="marker-paste-apply-btn" type="button" disabled>打刻表に反映</button>
-      </div>
-      <p class="admin-note" id="marker-paste-status" aria-live="polite"></p>
-      <div id="marker-paste-preview"></div>
+    <div class="admin-view" data-view="songs" hidden>
+      <section class="admin-panel">
+        <div class="section-header">
+          <h2>曲の管理</h2>
+        </div>
+        <div class="admin-subtabs" data-subtabs>
+          <button class="btn ghost is-active" data-subtab="search" type="button" aria-pressed="true">検索・編集</button>
+          <button class="btn ghost" data-subtab="incomplete" type="button" aria-pressed="false">未設定の曲</button>
+          <button class="btn ghost" data-subtab="merge" type="button" aria-pressed="false">重複・統合</button>
+          <button class="btn ghost" data-subtab="sync" type="button" aria-pressed="false">一括同期</button>
+        </div>
+        <p class="admin-note admin-status" id="meta-status" aria-live="polite"></p>
 
-      <hr class="admin-sep">
-      <h3 class="admin-subhead">コメント用テキスト</h3>
-      <div class="admin-form-grid">
-        <label>行の形式<select id="marker-template"></select></label>
-        <label>時刻の表記<select id="marker-time-format">
-          <option value="auto">自動（1時間未満は m:ss）</option>
-          <option value="hms">常に h:mm:ss</option>
-          <option value="ms">常に m:ss</option>
-        </select></label>
-        <label>末尾に足す行（任意）<input id="marker-footer" type="text" placeholder="#歌枠"></label>
-      </div>
-      <label class="admin-field-full">プレビュー（手直しできます）<textarea id="marker-comment" rows="12" spellcheck="false"></textarea></label>
-      <div class="admin-actions">
-        <button class="btn primary" id="marker-copy-btn" type="button">コピー</button>
-        <button class="btn ghost" id="marker-regen-btn" type="button">打刻から作り直す</button>
-      </div>
-      <p class="admin-note" id="marker-copy-status" aria-live="polite"></p>
-    </div>
-  </section>
+        <div data-subpane="search">
+          <p class="admin-note">曲名・歌手・キー・ジャンルを直せます。</p>
+          <form class="admin-search" id="song-search-form">
+            <input id="song-query" type="search" placeholder="曲名 / 歌手 / キー / ジャンル" aria-label="曲を検索">
+            <button class="btn primary" id="search-songs" type="submit">検索</button>
+          </form>
+          <div id="song-meta-box"></div>
+        </div>
 
-  <section class="admin-panel">
-    <div class="section-header">
-      <h2>キー・ジャンル管理</h2>
-      <span class="badge" id="meta-badge">待機中</span>
-    </div>
-    <div class="admin-form-grid">
-      <label>曲検索<input id="song-query" type="search" placeholder="曲名 / 歌手 / キー / ジャンル"></label>
-      <label>Spreadsheet URL<input id="key-sheet-url" type="url" placeholder="https://docs.google.com/spreadsheets/d/.../edit#gid=..."></label>
-      <label>CSVファイル<input id="key-csv-file" type="file" accept=".csv,text/csv"></label>
-    </div>
-    <div class="admin-actions">
-      <button class="btn ghost" id="search-songs" type="button">検索</button>
-      <button class="btn ghost" id="sync-keys" type="button">Spreadsheetから同期</button>
-      <button class="btn ghost" id="sync-key-csv" type="button">CSVから同期</button>
-    </div>
-    <p class="admin-note" id="meta-status"></p>
-    <div id="song-meta-box"></div>
-    <hr class="admin-sep">
-    <h3 class="admin-subhead">未設定のキー・ジャンル</h3>
-    <div class="admin-form-grid">
+        <div data-subpane="incomplete" hidden>
+          <p class="admin-note">キーかジャンルが空の曲だけを順に埋められます。</p>
+          <div class="admin-form-grid">
       <label>対象<select id="incomplete-filter">
         <option value="all">キーかジャンルが未設定</option>
         <option value="genre">ジャンル未設定のみ</option>
@@ -235,9 +358,10 @@
     </div>
     <p class="admin-note" id="incomplete-status" aria-live="polite"></p>
     <div id="incomplete-song-box"></div>
+        </div>
 
-    <hr class="admin-sep">
-    <h3 class="admin-subhead">重複曲をまとめる</h3>
+        <div data-subpane="merge" hidden>
+          <h3 class="admin-subhead">重複曲をまとめる</h3>
     <p class="admin-note">記号の字種差（<code>~</code> / <code>〜</code> / <code>～</code>）やアーティスト名の打ち間違いで同じ曲が複数に分かれているものを検出します。残す曲を選んで統合すると、他の曲のセトリ参照と歌唱回数がまとめて移動します。<strong>同名でも本当に別の曲の場合はスキップしてください。</strong></p>
     <div class="admin-actions">
       <button class="btn ghost" id="find-duplicates" type="button">重複曲を検出</button>
@@ -263,171 +387,59 @@
       <button class="btn danger" id="merge-run" type="button">統合を実行</button>
     </div>
     <p class="admin-note" id="merge-status" aria-live="polite"></p>
-  </section>
+        </div>
 
-  <section class="admin-panel">
-    <div class="section-header">
-      <h2>静的データ生成</h2>
-      <span class="badge" id="static-badge">GitHub Actions</span>
+        <div data-subpane="sync" hidden>
+          <p class="admin-note">表計算の内容から、キーとジャンルをまとめて取り込みます。</p>
+          <div class="admin-form-grid">
+      <label>Spreadsheet URL<input id="key-sheet-url" type="url" placeholder="https://docs.google.com/spreadsheets/d/.../edit#gid=..."></label>
+      <label>CSVファイル<input id="key-csv-file" type="file" accept=".csv,text/csv"></label>
+          </div>
+          <div class="admin-actions">
+            <button class="btn ghost" id="sync-keys" type="button">Spreadsheetから同期</button>
+            <button class="btn ghost" id="sync-key-csv" type="button">CSVから同期</button>
+          </div>
+        </div>
+      </section>
     </div>
-    <p class="admin-note">D1の現在の内容から <code>docs/data/*.json</code> を生成するGitHub Actionsを起動します。完了後、GitHubへのcommitとCloudflare Pagesの再デプロイが自動で進みます。</p>
-    <div class="admin-actions">
-      <button class="btn primary" id="generate-static-data" type="button">静的データ生成を開始</button>
-    </div>
-    <p class="admin-note" id="static-status"></p>
-  </section>
 
-  <section class="admin-grid">
-    <article class="admin-panel">
-      <div class="section-header">
-        <h2>APIステータス</h2>
-        <span class="badge" id="api-badge">確認中</span>
-      </div>
-      <div class="admin-stats" id="api-stats">
-        <div class="stat-card placeholder"></div>
-        <div class="stat-card placeholder"></div>
-        <div class="stat-card placeholder"></div>
-      </div>
-      <p class="admin-note" id="api-detail">公開用の静的データを読み込んでいます。</p>
-    </article>
-
-    <article class="admin-panel">
-      <div class="section-header">
-        <h2>チャンネル別</h2>
-      </div>
-      <div class="admin-table-wrap">
-        <table class="admin-table">
-          <thead>
-            <tr>
-              <th>チャンネル</th>
-              <th>曲</th>
-              <th>歌枠</th>
-              <th>総歌唱</th>
-              <th>最新</th>
-            </tr>
-          </thead>
-          <tbody id="channel-rows">
-            <tr><td colspan="5">読み込み中</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </article>
-  </section>
-
-  <section class="admin-grid">
-    <article class="admin-panel">
-      <div class="section-header">
-        <h2>反映状態</h2>
-        <span class="badge" id="sync-badge">確認中</span>
-      </div>
-      <div class="admin-status-list" id="sync-status">
-        <div class="admin-note">確認中</div>
-      </div>
-    </article>
-
-    <article class="admin-panel">
-      <div class="section-header">
-        <h2>データ品質</h2>
-        <span class="badge" id="quality-badge">確認中</span>
-      </div>
-      <div class="admin-status-list" id="quality-summary">
-        <div class="admin-note">確認中</div>
-      </div>
-    </article>
-  </section>
-
-  <section class="admin-panel">
-    <div class="section-header">
-      <h2>確認が必要な項目</h2>
-      <span class="badge" id="issue-count">—</span>
+    <div class="admin-view" data-view="videos" hidden>
+      <section class="admin-panel">
+        <div class="section-header">
+          <h2>歌みた・オリ曲 動画管理</h2>
+          <span class="badge" id="mv-count">—</span>
+        </div>
+        <p class="admin-note">サイトの「歌みた・オリ曲」タブに表示する動画を管理します。追加後、<strong>JSONダウンロード → <code>docs/data/music.json</code> に上書きしてコミット</strong>で反映されます。</p>
+        <div class="admin-form-grid">
+          <label>YouTube URL<input id="mv-url" type="url" placeholder="https://www.youtube.com/watch?v=..."></label>
+          <label>タイトル<input id="mv-title" type="text" placeholder="曲名"></label>
+          <label>種別<select id="mv-type">
+            <option value="original">オリジナル曲</option>
+            <option value="cover">カバー曲（歌みた）</option>
+          </select></label>
+          <label>元アーティスト（カバーのみ）<input id="mv-artist" type="text" placeholder="例: YOASOBI"></label>
+          <label>公開日<input id="mv-date" type="date"></label>
+          <label>ID（空なら自動）<input id="mv-id" type="text" placeholder="mv001"></label>
+        </div>
+        <div class="admin-actions">
+          <button class="btn primary" id="mv-add-btn" type="button">追加</button>
+          <button class="btn ghost" id="mv-download-btn" type="button">music.json をダウンロード</button>
+        </div>
+        <p class="admin-note" id="mv-status"></p>
+        <div id="mv-issues" hidden></div>
+        <div class="mv-list-tools">
+          <input id="mv-search" type="search" placeholder="タイトル・アーティスト・IDで絞り込み" aria-label="動画を絞り込み">
+          <select id="mv-filter-type" aria-label="種別で絞り込み">
+            <option value="">すべての種別</option>
+            <option value="original">オリジナル曲</option>
+            <option value="cover">カバー曲（歌みた）</option>
+          </select>
+          <label class="admin-check"><input id="mv-show-thumbs" type="checkbox"> サムネを出す</label>
+        </div>
+        <div id="mv-list-wrap"></div>
+      </section>
     </div>
-    <p class="admin-note">直さなくてよい指摘（同じ曲を2回歌った枠など）は「確認済み」にすると一覧から隠せます。確認済みの記録はこのブラウザにだけ保存されます。</p>
-    <div class="issue-tools">
-      <label class="admin-check"><input id="issue-show-ignored" type="checkbox"> 確認済みも表示する</label>
-      <span class="admin-note" id="issue-ignored-count"></span>
-      <button class="btn ghost" id="issue-reset-btn" type="button">確認済みをすべて戻す</button>
-    </div>
-    <div class="admin-table-wrap">
-      <table class="admin-table">
-        <thead>
-          <tr>
-            <th>種別</th>
-            <th>場所</th>
-            <th>内容</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody id="quality-rows">
-          <tr><td colspan="4">読み込み中</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="admin-panel">
-    <div class="section-header">
-      <h2>歌みた・オリ曲 動画管理</h2>
-      <span class="badge" id="mv-count">—</span>
-    </div>
-    <p class="admin-note">サイトの「歌みた・オリ曲」タブに表示する動画を管理します。追加後、<strong>JSONダウンロード → <code>docs/data/music.json</code> に上書きしてコミット</strong>で反映されます。</p>
-    <div class="admin-form-grid">
-      <label>YouTube URL<input id="mv-url" type="url" placeholder="https://www.youtube.com/watch?v=..."></label>
-      <label>タイトル<input id="mv-title" type="text" placeholder="曲名"></label>
-      <label>種別<select id="mv-type">
-        <option value="original">オリジナル曲</option>
-        <option value="cover">カバー曲（歌みた）</option>
-      </select></label>
-      <label>元アーティスト（カバーのみ）<input id="mv-artist" type="text" placeholder="例: YOASOBI"></label>
-      <label>公開日<input id="mv-date" type="date"></label>
-      <label>ID（空なら自動）<input id="mv-id" type="text" placeholder="mv001"></label>
-    </div>
-    <div class="admin-actions">
-      <button class="btn primary" id="mv-add-btn" type="button">追加</button>
-      <button class="btn ghost" id="mv-download-btn" type="button">music.json をダウンロード</button>
-    </div>
-    <p class="admin-note" id="mv-status"></p>
-    <div id="mv-issues" hidden></div>
-    <div class="mv-list-tools">
-      <input id="mv-search" type="search" placeholder="タイトル・アーティスト・IDで絞り込み" aria-label="動画を絞り込み">
-      <select id="mv-filter-type" aria-label="種別で絞り込み">
-        <option value="">すべての種別</option>
-        <option value="original">オリジナル曲</option>
-        <option value="cover">カバー曲（歌みた）</option>
-      </select>
-      <label class="admin-check"><input id="mv-show-thumbs" type="checkbox"> サムネを出す</label>
-    </div>
-    <div id="mv-list-wrap"></div>
-  </section>
-
-  <section class="admin-panel">
-    <div class="section-header">
-      <h2>コミュニティタイムスタンプ申請</h2>
-      <span class="badge" id="ts-count">—</span>
-    </div>
-    <div class="admin-actions" style="margin-bottom:8px">
-      <button class="btn ghost ts-filter-btn active" data-ts-filter="pending"  type="button">審査待ち</button>
-      <button class="btn ghost ts-filter-btn"        data-ts-filter="approved" type="button">承認済み</button>
-      <button class="btn ghost ts-filter-btn"        data-ts-filter="rejected" type="button">却下済み</button>
-      <button class="btn primary" id="ts-approve-all" type="button" disabled>表示中を一括承認</button>
-    </div>
-    <p class="admin-note" id="ts-status"></p>
-    <div class="admin-table-wrap" id="ts-table-wrap">
-      <p class="admin-note">読み込み中…</p>
-    </div>
-  </section>
-
-  <section class="admin-panel">
-    <div class="section-header">
-      <h2>更新手順</h2>
-    </div>
-    <ol class="admin-steps">
-      <li>この画面で歌枠追加、またはキー・ジャンル同期を実行する。</li>
-      <li>必要に応じてAPIステータスと確認項目を再チェックする。</li>
-      <li>「静的データ生成を開始」を押してGitHub Actionsを起動する。</li>
-      <li>Actions完了後、Cloudflare Pagesのデプロイが終わると公開サイトへ反映されます。</li>
-    </ol>
-    <p class="admin-note">このページをスマホ単独で使う場合は、Cloudflare Accessで保護し、D1とGitHub用のSecretをCloudflare Pagesに設定してください。</p>
-  </section>
+  </div>
 </main>
 
 <dialog id="confirm-dialog" class="admin-dialog">
@@ -440,6 +452,6 @@
     </div>
   </form>
 </dialog>
-<script type="module" src="dist/admin.js?v=547208d47c"></script>
+<script type="module" src="dist/admin.js?v=e3513d5444"></script>
 </body>
 </html>

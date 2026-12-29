@@ -5,7 +5,7 @@ import { buildAdminRouter } from '../../../src/adapter/http/admin-router.js';
 import { jsonResponse } from '../../../src/adapter/http/json-presenter.js';
 import {
   InMemoryChannelRepository,
-  InMemorySongRepository,
+  InMemorySongChannelStatsRepository,
   InMemoryStreamRepository,
   FakeClock,
 } from '../../../src/infra/in-memory/index.js';
@@ -13,13 +13,13 @@ import {
 describe('buildAdminRouter', () => {
   it('GET /status で loadAdminStatus 結果を返す', async () => {
     const channels = new InMemoryChannelRepository();
-    const songs = new InMemorySongRepository();
+    const stats = new InMemorySongChannelStatsRepository();
     const streams = new InMemoryStreamRepository();
     const clock = new FakeClock(new Date('2026-05-24T12:00:00Z'));
 
     const router = buildAdminRouter({
       pathPrefix: '/api',
-      getDeps: () => ({ channels, songs, streams, clock }),
+      getDeps: () => ({ channels, stats, streams, clock }),
       getAdminToken: () => null,
       authStrict: false,
       staticDataHandler: async () => jsonResponse({ ok: true }),
@@ -39,7 +39,7 @@ describe('buildAdminRouter', () => {
       pathPrefix: '',
       getDeps: () => ({
         channels: new InMemoryChannelRepository(),
-        songs: new InMemorySongRepository(),
+        stats: new InMemorySongChannelStatsRepository(),
         streams: new InMemoryStreamRepository(),
         clock: new FakeClock(new Date('2026-05-24T12:00:00Z')),
       }),

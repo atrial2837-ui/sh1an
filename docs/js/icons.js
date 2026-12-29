@@ -35,7 +35,3 @@ export function icon(name, className = 'ui-icon') {
   const path = PATHS[name] || PATHS.music;
   return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 }
-
-export function labelIcon(name, text, className = 'label-icon') {
-  return `${icon(name, className)} ${text}`;
-}

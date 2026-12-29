@@ -29,3 +29,5 @@ export { matchReasons } from '../../src/domain/search/match.js';
 export { parseQuery } from '../../src/domain/search/query-parser.js';
 export { collectDatasetIssues } from '../../src/domain/analytics/data-quality.js';
 export { setlistBalance } from '../../src/domain/setlist/setlist-analysis.js';
+export { genreLabel, genreCounts, genreDistribution } from '../../src/domain/analytics/genre-stats.js';
+export { computePeriodData, buildPeriodRanking, availableMonths } from '../../src/domain/analytics/period-ranking.js';

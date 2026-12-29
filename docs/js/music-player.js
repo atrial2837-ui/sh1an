@@ -10,6 +10,7 @@
 
 import { $, escapeHtml, youtubeVideoId, youtubeThumb } from './utils.js';
 import { icon } from './icons.js';
+import { videoTypeLabel } from './shared/music-library.js';
 
 /* ── 状態 ────────────────────────────────────────────────────────────────── */
 
@@ -199,19 +200,6 @@ export function initMusicPlayer() {
       const dur = player.getDuration?.() || 0;
       if (dur > 0) player.seekTo(pct * dur, true);
     } catch (_) {}
-  });
-
-  // Esc キーで閉じる（ビューワー表示中は Esc をビューワー側に譲る）
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (_queuePopupOpen) {
-      e.stopPropagation();
-      _closeQueuePopup();
-      return;
-    }
-    const sv = document.getElementById('stream-viewer');
-    if (sv && !sv.hidden) return;
-    if (!$('#music-bar')?.hidden) closeMusicPlayer();
   });
 
   // バー外クリックでキューポップアップを閉じる。
@@ -426,13 +414,15 @@ function _loadTrack(idx, startAt = 0) {
     const div = document.createElement('div');
     wrap.appendChild(div);
     try {
-      _ytPlayer = new window.YT.Player(div, {
+      let created = null; // このプレイヤーがバーの持ち物のままかを調べる
+      created = _ytPlayer = new window.YT.Player(div, {
         videoId: id,
         width: '100%',
         height: '100%',
         playerVars: { autoplay: 1, playsinline: 1, rel: 0, controls: 0, disablekb: 1, modestbranding: 1, ...(startSec > 1 ? { start: startSec } : {}) },
         events: {
           onReady: ev => {
+            if (created !== _ytPlayer) return;
             const v = _storedVol();
             try { ev.target.setVolume(v); } catch (_) {}
             const s = $('#mbar-vol-slider');
@@ -442,6 +432,7 @@ function _loadTrack(idx, startAt = 0) {
             _startProg();
           },
           onStateChange: (ev) => {
+            if (created !== _ytPlayer) return;
             const pl = ev.data === window.YT?.PlayerState?.PLAYING;
             const btn = $('#mbar-play');
             if (btn) btn.setAttribute('data-playing', pl ? '1' : '0');
@@ -474,8 +465,7 @@ function _updateBarInfo(video) {
     else                                 sub.textContent = 'sh1an original';
   }
   if (badge) {
-    const labels = { original: 'オリジナル', office: 'Re:AcT', character: 'キャラ', cover: 'カバー', stream: '歌枠' };
-    badge.textContent = labels[video.type] || 'オリジナル';
+    badge.textContent = _typeLabel(video);
     badge.dataset.type = video.type;
   }
   if (qi)   qi.textContent = _queue.length > 1 ? `${_qIdx + 1} / ${_queue.length}` : '';
@@ -616,9 +606,9 @@ function _syncModeButtons() {
 
 /* ── キューポップアップ ─────────────────────────────────────────────────── */
 
-function _mvBadgeLabel(type) {
-  const labels = { original: 'オリジナル', office: 'Re:AcT', character: 'キャラ', cover: 'カバー', stream: '歌枠' };
-  return labels[type] || 'オリジナル';
+// 歌枠由来のトラックは動画の種別ではないので、ここで名前を付ける
+function _typeLabel(video) {
+  return video.type === 'stream' ? '歌枠' : videoTypeLabel(video);
 }
 
 function _renderQueuePopup() {
@@ -630,7 +620,7 @@ function _renderQueuePopup() {
   }
   popup.innerHTML = _queue.map((v, i) => {
     const isCurrent = i === _qIdx;
-    const label = _mvBadgeLabel(v.type);
+    const label = _typeLabel(v);
     return `<button class="mbar-qp-row${isCurrent ? ' is-current' : ''}" type="button" data-qp-idx="${i}">
       <span class="mbar-qp-num">${i + 1}</span>
       <span class="mbar-qp-title">${escapeHtml(v.title || '—')}</span>
@@ -665,6 +655,13 @@ function _openQueuePopup() {
   _renderQueuePopup();
   const btn = $('#mbar-queue-btn');
   if (btn) btn.classList.add('is-on');
+}
+
+/** キューを開いていれば閉じて true を返す（Esc 用） */
+export function closeQueuePopup() {
+  if (!_queuePopupOpen) return false;
+  _closeQueuePopup();
+  return true;
 }
 
 function _closeQueuePopup() {

@@ -17,7 +17,7 @@ import {
   updateSetlistRow,
 } from './setlist-rows.js';
 
-const REGENERATE_NOTE = '公開サイトに出すには「静的データ生成を開始」を押してください。';
+const REGENERATE_NOTE = '公開サイトに出すには、概要の「静的データ生成を開始」を押してください。';
 const EMPTY_OPTION = '<option value="">先に読み込んでください</option>';
 
 /** 編集中の歌枠。未選択なら null */
@@ -94,6 +94,24 @@ async function openStream(id) {
   $('#stream-edit-wrap').hidden = false;
 }
 
+/** 編集中の枠を閉じ、一覧を読み直す。 */
+async function reloadList() {
+  const status = $('#stream-edit-status');
+  resetSelect();
+  status.textContent = '読み込み中…';
+  try {
+    await loadStreams();
+    status.textContent = '';
+  } catch (error) {
+    status.textContent = errorText(error);
+  }
+}
+
+/** 画面を開いたとき、まだ一覧が無ければ読み込む。 */
+export function openStreamPanel() {
+  if ($('#stream-select').disabled) reloadList();
+}
+
 /** 未保存の変更を捨ててよいか確かめる。 */
 const confirmDiscard = async () => !isDirty() || showConfirm(`${streamName()}に未保存の変更があります。破棄しますか？`);
 
@@ -103,15 +121,7 @@ function initSelection() {
   let lastChannel = channel.value;
 
   $('#load-streams').addEventListener('click', async () => {
-    if (!await confirmDiscard()) return;
-    resetSelect();
-    $('#stream-edit-status').textContent = '読み込み中…';
-    try {
-      await loadStreams();
-      $('#stream-edit-status').textContent = '';
-    } catch (error) {
-      $('#stream-edit-status').textContent = errorText(error);
-    }
+    if (await confirmDiscard()) await reloadList();
   });
 
   channel.addEventListener('change', async () => {
@@ -119,8 +129,7 @@ function initSelection() {
     channel.value = lastChannel;
     if (!await confirmDiscard()) return;
     channel.value = lastChannel = next;
-    resetSelect();
-    $('#stream-edit-status').textContent = '';
+    await reloadList();
   });
 
   select.addEventListener('change', async () => {
@@ -369,7 +378,7 @@ function initSetlistSave() {
       const unified = rows.filter((row, i) => row.title !== items[i]?.title.trim() || row.artist !== items[i]?.artist.trim());
       status.textContent = [
         `${count}曲で保存しました。${REGENERATE_NOTE}`,
-        unified.length && `登録済みの曲と同じと判定し、表記をそろえた行: ${unified.map((row) => `「${row.title}${row.artist ? ` / ${row.artist}` : ''}」`).join('、')}。表記を直す場合は「キー・ジャンル管理」で曲を編集してください。`,
+        unified.length && `登録済みの曲と同じと判定し、表記をそろえた行: ${unified.map((row) => `「${row.title}${row.artist ? ` / ${row.artist}` : ''}」`).join('、')}。表記を直す場合は「曲の管理」で曲を編集してください。`,
       ].filter(Boolean).join(' ');
       onChanged();
       await loadStreams(id);
