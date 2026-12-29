@@ -299,9 +299,8 @@ function handleKeydown(event) {
   if (event.ctrlKey && !event.key.startsWith('Arrow')) return;
   if (event.target?.isContentEditable || event.target?.closest?.('input, textarea, select, button, [contenteditable]:not([contenteditable="false"])')) return;
   if (document.querySelector('dialog[open]')) return;
-  // 画面外にあるときまで奪うと、長い管理画面を Space でスクロールできなくなる
-  const rect = $('#marker-section').getBoundingClientRect();
-  if (rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+  // ほかの画面を開いているときまでキーを奪わない
+  if ($('#marker-section').closest('[hidden]')) return;
 
   const step = event.ctrlKey ? SEEK_STEPS.ctrl : event.shiftKey ? SEEK_STEPS.shift : SEEK_STEPS.normal;
   const handlers = {
@@ -602,7 +601,7 @@ export function initMarkerPanel({ onSaved } = {}) {
   $('#marker-template').innerHTML = Object.entries(COMMENT_TEMPLATES)
     .map(([key, t]) => `<option value="${escapeHtml(key)}">${escapeHtml(t.label)}</option>`).join('');
 
-  channelSelect.addEventListener('change', resetStreamList);
+  channelSelect.addEventListener('change', () => { resetStreamList(); loadStreams(); });
   $('#marker-load-streams-btn').addEventListener('click', loadStreams);
   $('#marker-unregistered-only').addEventListener('change', renderStreamOptions);
   $('#marker-open-btn').addEventListener('click', openStream);
@@ -676,4 +675,10 @@ export function initMarkerPanel({ onSaved } = {}) {
   $('#marker-copy-btn').addEventListener('click', copyComment);
 
   document.addEventListener('keydown', handleKeydown);
+  window.addEventListener('beforeunload', (event) => { if (hasUnsaved()) event.preventDefault(); });
+}
+
+/** 画面を開いたとき、まだ一覧が無ければ読み込む。 */
+export function openMarkerPanel() {
+  if (!state.listChannel) loadStreams();
 }

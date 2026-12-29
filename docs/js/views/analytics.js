@@ -216,7 +216,7 @@ function renderArtistBars(artists) {
 function renderComebacks(songs) {
   const candidates = computeComebacks(songs, 10);
   $('#comeback-list').innerHTML = candidates.length ? candidates.map((c, i) => `
-    <div class="activity-row" data-songkey="${escapeHtml(c.song.key)}" data-songtitle="${escapeHtml(c.song.title)}" data-songartist="${escapeHtml(c.song.artist)}" style="cursor:pointer;" title="クリックで配信タイムラインに絞り込み">
+    <div class="activity-row" data-songkey="${escapeHtml(c.song.key)}" data-songtitle="${escapeHtml(c.song.title)}" data-songartist="${escapeHtml(c.song.artist)}" style="cursor:pointer;" title="クリックで曲詳細を表示">
       <span class="a-date">${c.maxGap}日</span>
       <span class="a-title">${escapeHtml(c.song.title)} <span style="color:var(--ink-mute);">/ ${escapeHtml(c.song.artist)}</span></span>
       <span class="a-meta">${fmtDate(c.gapStart)}→${fmtDate(c.gapEnd)}</span>
@@ -229,7 +229,7 @@ function renderOneShots(songs) {
     .sort((a, b) => (b.lastSung?.getTime() || 0) - (a.lastSung?.getTime() || 0))
     .slice(0, 10);
   $('#oneshot-list').innerHTML = oneshots.length ? oneshots.map(s => `
-    <div class="activity-row" data-songkey="${escapeHtml(s.key)}" data-songtitle="${escapeHtml(s.title)}" data-songartist="${escapeHtml(s.artist)}" style="cursor:pointer;" title="クリックで配信タイムラインに絞り込み">
+    <div class="activity-row" data-songkey="${escapeHtml(s.key)}" data-songtitle="${escapeHtml(s.title)}" data-songartist="${escapeHtml(s.artist)}" style="cursor:pointer;" title="クリックで曲詳細を表示">
       <span class="a-date">${s.lastSung ? fmtDate(s.lastSung) : '—'}</span>
       <span class="a-title">${escapeHtml(s.title)} <span style="color:var(--ink-mute);">/ ${escapeHtml(s.artist)}</span></span>
       <span class="a-meta">${s.daysSinceLast != null ? s.daysSinceLast + '日前' : '—'}</span>

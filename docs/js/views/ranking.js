@@ -2,6 +2,7 @@ import { state } from '../store.js';
 import { $, escapeHtml, fmtDate, daysClass } from '../utils.js';
 import { RANKING_LIST_LIMIT } from '../config.js';
 import { icon } from '../icons.js';
+import { computePeriodData, buildPeriodRanking, availableMonths } from '../domain-compat.js';
 
 // ──────────────────────────────────────────────────────────────────────────────
 // メインレンダー
@@ -15,7 +16,11 @@ export function renderRanking() {
   if (!panel) return;
 
   // 期間データ計算（期間指定時のみ）
-  const periodData = period === 'all' ? null : computePeriodData(streams, period);
+  const periodData = period === 'all' ? null : computePeriodData(streams, period, {
+    now: new Date(),
+    month: state.rankingMonth,
+    compareMonth: state.rankingCompareMonth,
+  });
 
   // ソート済みリスト
   const sorted = periodData
@@ -28,7 +33,7 @@ export function renderRanking() {
 
   panel.innerHTML = `
     <div class="section-header">
-      <h2>${icon('rank')} Ranking Board</h2>
+      <h2>${icon('rank')} ランキング</h2>
       <span class="count-pill">${songs.length}曲中</span>
     </div>
     <div class="ranking-toolbar">
@@ -41,11 +46,11 @@ export function renderRanking() {
     ` : ''}
     ${periodData?.counts.size !== 0 || !periodData ? `
       <div class="ranking-table-head${periodData ? ' has-delta' : ''}">
-        <span>RANK</span>
-        <span>SONG DETAILS</span>
-        <span>ARTIST</span>
-        <span>${periodData ? 'COUNT / CHANGE' : 'COUNT'}</span>
-        <span>${periodData ? 'TAGS' : 'HISTORY'}</span>
+        <span>順位</span>
+        <span>曲名</span>
+        <span>アーティスト</span>
+        <span>${periodData ? '回数・増減' : '回数'}</span>
+        <span>${periodData ? 'タグ' : '最後に歌った日'}</span>
       </div>
       <div class="song-list ranking-list${periodData ? ' has-delta' : ''}">
         ${visible.map((song, i) => rowHtml(song, i + 1, periodData)).join('')}
@@ -57,17 +62,17 @@ export function renderRanking() {
     ` : ''}
   `;
 
-  // 期間ボタン
-  panel.addEventListener('click', (e) => {
+  // 期間ボタン（panel は描画し直しても残るので、代入で 1 つだけにする）
+  panel.onclick = (e) => {
     const periodBtn = e.target.closest('[data-ranking-period]');
     if (!periodBtn) return;
     const newPeriod = periodBtn.dataset.rankingPeriod;
-    if (newPeriod !== period) {
+    if (newPeriod !== (state.rankingPeriod || 'all')) {
       state.rankingPeriod = newPeriod;
       state.rankingLimit = RANKING_LIST_LIMIT;
       renderRanking();
     }
-  });
+  };
 
   // 月セレクト
   const monthSelect = document.getElementById('ranking-month-select');
@@ -119,12 +124,12 @@ export function renderRanking() {
 
 function renderPeriodSelector(streams, currentPeriod, streamsLoaded) {
   const periods = [
-    { key: 'all',        label: 'ALL TIME' },
-    { key: 'month',      label: 'THIS MONTH' },
-    { key: 'prev-month', label: 'LAST MONTH' },
-    { key: 'week',       label: '7 DAYS' },
+    { key: 'all',        label: '全期間' },
+    { key: 'month',      label: '今月' },
+    { key: 'prev-month', label: '先月' },
+    { key: 'week',       label: '直近7日' },
   ];
-  const months = getAvailableMonths(streams);
+  const months = availableMonths(streams);
   const currentMonth = state.rankingMonth || '';
 
   return `
@@ -143,7 +148,7 @@ function renderPeriodSelector(streams, currentPeriod, streamsLoaded) {
       </div>
       ${months.length && streamsLoaded ? `
         <select id="ranking-month-select" class="select-input period-month-select" title="月を指定">
-          <option value="">SELECT MONTH</option>
+          <option value="">月を選ぶ</option>
           ${months.map(m => {
             const [y, mo] = m.split('-');
             const label = `${y}年${Number(mo)}月`;
@@ -153,7 +158,7 @@ function renderPeriodSelector(streams, currentPeriod, streamsLoaded) {
       ` : ''}
       ${currentPeriod !== 'all' && months.length && streamsLoaded ? `
         <select id="ranking-compare-select" class="select-input period-month-select" title="増減（↑↓）の比較先を選ぶ">
-          <option value="">COMPARE: AUTO</option>
+          <option value="">比較: 自動</option>
           ${months.map(m => {
             const [y, mo] = m.split('-');
             const label = `比較: ${y}年${Number(mo)}月`;
@@ -179,15 +184,15 @@ function renderRankingSummary(sorted, periodData) {
   return `
     <div class="ranking-summary">
       <div class="ranking-summary-item">
-        <span>ENTRIES</span>
+        <span>曲数</span>
         <strong>${sorted.length}</strong>
       </div>
       <div class="ranking-summary-item">
-        <span>TOTAL SINGS</span>
+        <span>総歌唱</span>
         <strong>${total}</strong>
       </div>
       <div class="ranking-summary-item ranking-summary-leader">
-        <span>TOP SONG</span>
+        <span>1位の曲</span>
         <strong>${leader ? escapeHtml(leader.title) : '-'}</strong>
         <small>${leaderCount}回</small>
       </div>
@@ -208,133 +213,8 @@ function renderPeriodHeader(periodData) {
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
-// 期間データ計算
-// ──────────────────────────────────────────────────────────────────────────────
-
-function computePeriodData(streams, period) {
-  const now = new Date();
-  let start, end, prevStart, prevEnd, label, prevLabel;
-
-  if (period === 'week') {
-    end = new Date(now);
-    start = new Date(now);
-    start.setDate(now.getDate() - 6);
-    start.setHours(0, 0, 0, 0);
-    prevEnd   = new Date(start); prevEnd.setDate(prevEnd.getDate() - 1);
-    prevStart = new Date(prevEnd); prevStart.setDate(prevEnd.getDate() - 6);
-    prevStart.setHours(0, 0, 0, 0);
-    label = '直近7日';
-    prevLabel = '前の7日';
-
-  } else if (period === 'month') {
-    const y = now.getFullYear(), m = now.getMonth();
-    start     = new Date(y, m, 1);
-    end       = new Date(y, m + 1, 0, 23, 59, 59);
-    prevStart = new Date(y, m - 1, 1);
-    prevEnd   = new Date(y, m, 0, 23, 59, 59);
-    label     = `${y}年${m + 1}月`;
-    prevLabel = `${y}年${m || 12}月`;
-
-  } else if (period === 'prev-month') {
-    const y = now.getFullYear(), rawM = now.getMonth() - 1;
-    const adjY = rawM < 0 ? y - 1 : y;
-    const adjM = ((rawM % 12) + 12) % 12;
-    start     = new Date(adjY, adjM, 1);
-    end       = new Date(adjY, adjM + 1, 0, 23, 59, 59);
-    prevStart = new Date(adjY, adjM - 1, 1);
-    prevEnd   = new Date(adjY, adjM, 0, 23, 59, 59);
-    label     = `${adjY}年${adjM + 1}月（先月）`;
-    prevLabel = `${adjY}年${adjM || 12}月`;
-
-  } else if (period === 'month-select' && state.rankingMonth) {
-    const [y, mo] = state.rankingMonth.split('-').map(Number);
-    start     = new Date(y, mo - 1, 1);
-    end       = new Date(y, mo, 0, 23, 59, 59);
-    prevStart = new Date(y, mo - 2, 1);
-    prevEnd   = new Date(y, mo - 1, 0, 23, 59, 59);
-    label     = `${y}年${mo}月`;
-    prevLabel = `${mo === 1 ? y - 1 : y}年${mo === 1 ? 12 : mo - 1}月`;
-
-  } else {
-    return null;
-  }
-
-  // 比較先を自由に指定（未指定なら直前の期間と自動比較）
-  const cmp = state.rankingCompareMonth || '';
-  if (cmp) {
-    const [cy, cm] = cmp.split('-').map(Number);
-    if (cy && cm) {
-      prevStart = new Date(cy, cm - 1, 1);
-      prevEnd   = new Date(cy, cm, 0, 23, 59, 59);
-      prevLabel = `${cy}年${cm}月`;
-    }
-  }
-
-  const counts     = _countInRange(streams, start, end);
-  const prevCounts = _countInRange(streams, prevStart, prevEnd);
-  const totalSongs = [...counts.values()].reduce((s, n) => s + n, 0);
-
-  return { label, prevLabel, start, end, counts, prevCounts, totalSongs };
-}
-
-function _countInRange(streams, start, end) {
-  const counts = new Map();
-  for (const stream of streams) {
-    const d = stream.date instanceof Date ? stream.date : new Date(stream.date || 0);
-    if (d >= start && d <= end) {
-      for (const song of stream.songs || []) {
-        counts.set(song.key, (counts.get(song.key) || 0) + 1);
-      }
-    }
-  }
-  return counts;
-}
-
-function buildPeriodRanking(songs, { counts, prevCounts }) {
-  const songMap = new Map(songs.map(s => [s.key, s]));
-  const result = [];
-  for (const [key, count] of counts) {
-    const song = songMap.get(key);
-    if (!song) continue;
-    const prev = prevCounts.get(key) || 0;
-    result.push({ ...song, periodCount: count, delta: count - prev, isNew: prev === 0 });
-  }
-  result.sort((a, b) => b.periodCount - a.periodCount || a.title.localeCompare(b.title, 'ja'));
-  result.forEach((s, i) => { s.periodRank = i + 1; });
-  return result;
-}
-
-function getAvailableMonths(streams) {
-  const months = new Set();
-  for (const s of streams) {
-    const d = s.date instanceof Date ? s.date : new Date(s.date || 0);
-    if (!isNaN(d)) {
-      months.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
-    }
-  }
-  return [...months].sort().reverse();
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
 // HTML 生成
 // ──────────────────────────────────────────────────────────────────────────────
-
-function podiumCard(s, i) {
-  const medals = ['1', '2', '3'];
-  return `
-    <div class="podium-card rank-${i + 1}"
-      data-songkey="${escapeHtml(s.key)}"
-      data-songtitle="${escapeHtml(s.title)}"
-      data-songartist="${escapeHtml(s.artist)}"
-      title="クリックで配信タイムラインに絞り込み">
-      <div class="podium-medal" aria-label="${i + 1}位"><span>${medals[i]}</span></div>
-      <div class="song-title">${escapeHtml(s.title)}</div>
-      <button class="song-artist artist-search-btn" type="button" data-artist-search="${escapeHtml(s.artist)}">${escapeHtml(s.artist)}</button>
-      <div class="count-big">${s.count}<small>回</small></div>
-      <div class="last-sung">${s.lastSung ? `最終: ${fmtDate(s.lastSung)} (${s.daysSinceLast}日前)` : '未披露'}</div>
-    </div>
-  `;
-}
 
 function rowHtml(song, displayRank, periodData) {
   const count     = periodData ? song.periodCount : song.count;

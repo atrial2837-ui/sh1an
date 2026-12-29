@@ -35,6 +35,8 @@ export function writeUrlState(next = {}, options = {}) {
   }
   const search = params.toString();
   const url = search ? `${window.location.pathname}?${search}` : window.location.pathname;
+  // 同じ URL は積まない（戻るで同じ画面が続かないように）
+  if (!options.replace && url === `${window.location.pathname}${window.location.search}`) return merged;
   const method = options.replace ? 'replaceState' : 'pushState';
   window.history[method](null, '', url);
   return merged;

@@ -21,7 +21,7 @@ const STALE_DAYS_THRESHOLD = 30;
 /**
  * @typedef {object} LoadAdminStatusDeps
  * @property {import('../domain/port/repositories/channel-repository.js').ChannelRepository} channels
- * @property {import('../domain/port/repositories/song-repository.js').SongRepository} songs
+ * @property {import('../domain/port/repositories/song-channel-stats-repository.js').SongChannelStatsRepository} stats
  * @property {import('../domain/port/repositories/stream-repository.js').StreamRepository} streams
  * @property {import('../domain/port/clock.js').Clock} clock
  */
@@ -30,7 +30,8 @@ const STALE_DAYS_THRESHOLD = 30;
  * @typedef {object} ChannelStatus
  * @property {string} code - チャンネルコード
  * @property {string} name - チャンネル表示名
- * @property {number} songCount - チャンネル内で歌われた曲数 (stream + song join)
+ * @property {number} songCount - チャンネル内で歌われた曲数（公開データの曲数と同じ数え方）
+ * @property {number} singCount - 歌唱回数の合計
  * @property {number} streamCount - チャンネル内の歌枠数
  * @property {string|null} lastStreamedOn - 最新の歌枠日 (YYYY-MM-DD) または null
  */
@@ -54,7 +55,7 @@ const STALE_DAYS_THRESHOLD = 30;
  * 各チャンネルについて:
  *   1. streamCount: channel_id で当該チャンネルの歌枠数
  *   2. lastStreamedOn: 最新歌枠の streamed_on
- *   3. songCount: 曲テーブルの総数 (全体統計扱い。建築物アナリティクスから)
+ *   3. songCount / singCount: song_channel_stats の行数と歌唱回数の合計
  *   4. issues: stale (30日以上), empty (曲0件)
  *
  * @param {LoadAdminStatusDeps} deps
@@ -62,9 +63,9 @@ const STALE_DAYS_THRESHOLD = 30;
  */
 export async function loadAdminStatus(deps) {
   // 全データを並列取得
-  const [allChannels, allSongs, allStreams] = await Promise.all([
+  const [allChannels, allStats, allStreams] = await Promise.all([
     deps.channels.findAll(),
-    deps.songs.findAll(),
+    deps.stats.findAll(),
     deps.streams.findAll(),
   ]);
 
@@ -72,6 +73,7 @@ export async function loadAdminStatus(deps) {
   const channels = [];
   for (const ch of allChannels) {
     const chStreams = allStreams.filter((s) => s.channel_id === ch.id);
+    const chStats = allStats.filter((stat) => stat.channel_id === ch.id);
 
     // 最新歌枠日を取得
     let lastStreamedOn = null;
@@ -85,7 +87,8 @@ export async function loadAdminStatus(deps) {
     channels.push({
       code: ch.code,
       name: ch.name,
-      songCount: allSongs.length, // 全曲統計 (チャンネル別フィルタなし)
+      songCount: chStats.length,
+      singCount: chStats.reduce((sum, stat) => sum + (stat.sing_count || 0), 0),
       streamCount: chStreams.length,
       lastStreamedOn,
     });
@@ -99,7 +102,7 @@ export async function loadAdminStatus(deps) {
     const chStreams = allStreams.filter((s) => s.channel_id === ch.id);
 
     // songs が 0 件の場合
-    if (allSongs.length === 0) {
+    if (!allStats.some((stat) => stat.channel_id === ch.id)) {
       issues.push({
         code: ch.code,
         message: '曲が登録されていません',

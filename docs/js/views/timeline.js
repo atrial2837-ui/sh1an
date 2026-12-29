@@ -1,11 +1,12 @@
 import { state } from '../store.js';
 import { TIMELINE_INITIAL, TIMELINE_STEP } from '../config.js';
-import { $, $$, escapeHtml, fmtDate, streamKey } from '../utils.js';
+import { $, escapeHtml, fmtDate, streamKey } from '../utils.js';
 import { isStreamInAnyPlaylist } from './playlists.js';
 import { icon } from '../icons.js';
+import { formatStreamSetlist, groupByMonth, sortTimelineStreams } from './timeline/grouping.js';
 
 const TIMELINE_COPY_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M9 4H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/></svg>';
-const TIMELINE_PLAY_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><polygon points="6 4 19 12 6 20 6 4"/></svg>';
+const TIMELINE_EXTERNAL_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>';
 
 export function renderTimeline() {
   const { streams } = state.data;
@@ -14,6 +15,9 @@ export function renderTimeline() {
     ? streams.filter(s => s.songs.some(sg => sg.key === filter.key))
     : streams;
   const visible = sortTimelineStreams(filtered, state.timelineSort);
+
+  // 日付順のときだけ月ごとにまとめる。曲数順などでは月をまたいで並ぶため、続けて並べる
+  const groups = state.timelineSort.startsWith('date-') ? groupByMonth(visible) : null;
 
   const panel = $('#panel-timeline');
   panel.innerHTML = `
@@ -34,6 +38,13 @@ export function renderTimeline() {
           <option value="title"${state.timelineSort === 'title' ? ' selected' : ''}>タイトル順</option>
         </select>
       </label>
+      ${groups?.length > 1 ? `<label class="timeline-sort-field" for="timeline-month-jump">
+        <span>月へ移動</span>
+        <select id="timeline-month-jump" class="select-input">
+          <option value="">選択</option>
+          ${groups.map((g) => `<option value="${g.key}">${g.label}（${g.streams.length}枠）</option>`).join('')}
+        </select>
+      </label>` : ''}
     </div>
     <div id="timeline-filter-banner"></div>
     <div id="timeline" class="timeline"></div>
@@ -73,21 +84,33 @@ export function renderTimeline() {
     return;
   }
 
-  const limited = visible.slice(0, state.timelineLimit);
-  $('#timeline').innerHTML = limited.map((s, idx) => renderItem(s, idx, filter)).join('');
+  const limited = groups ? visible : visible.slice(0, state.timelineLimit);
+  $('#timeline').innerHTML = groups
+    ? groups.map((g, i) => renderMonth(g, filter, i === 0)).join('')
+    : limited.map((s) => renderItem(s, filter)).join('');
+
+  $('#timeline-month-jump')?.addEventListener('change', (event) => {
+    const month = document.getElementById(`tl-month-${event.target.value}`);
+    event.target.value = '';
+    if (!month) return;
+    month.open = true;
+    month.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
   if (state.timelineFocus) {
     const focus = document.querySelector(`[data-streamkey="${CSS.escape(state.timelineFocus)}"]`);
     const item = focus?.closest('.timeline-item');
+    item?.closest('.timeline-month')?.setAttribute('open', '');
     item?.classList.add('focus');
     item?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     state.timelineFocus = null;
   }
   $('#timeline').onclick = async (event) => {
-    const btn = event.target.closest('[data-copy-stream]');
+    const btn = event.target.closest('[data-copy-key]');
     if (!btn) return;
     event.preventDefault();
     event.stopPropagation();
-    const stream = limited[Number(btn.dataset.copyStream)];
+    const stream = visible.find((s) => streamKey(s) === btn.dataset.copyKey);
     if (!stream) return;
     try {
       await navigator.clipboard.writeText(formatStreamSetlist(stream));
@@ -112,8 +135,8 @@ export function renderTimeline() {
   };
 
   const ctrl = $('#timeline-controls');
-  if (state.timelineLimit < visible.length) {
-    ctrl.innerHTML = `<button class="load-more-btn" id="load-more">▼ もっと見る (残り${visible.length - state.timelineLimit}枠)</button>`;
+  if (limited.length < visible.length) {
+    ctrl.innerHTML = `<button class="load-more-btn" id="load-more">もっと見る（残り${visible.length - limited.length}枠）</button>`;
     $('#load-more').addEventListener('click', () => {
       state.timelineLimit += TIMELINE_STEP;
       renderTimeline();
@@ -121,8 +144,19 @@ export function renderTimeline() {
   }
 }
 
-function renderItem(s, idx, filter) {
-  const recentClass = !filter && state.timelineSort === 'date-desc' && idx < 3 ? 'recent' : '';
+/** 1か月ぶん。最新の月だけ開いておき、曲で絞り込んでいるときは全部開く。 */
+function renderMonth(group, filter, isFirst) {
+  return `
+    <details class="timeline-month" id="tl-month-${group.key}"${isFirst || filter ? ' open' : ''}>
+      <summary class="timeline-month-summary">
+        <span class="timeline-month-label">${group.label}</span>
+        <span class="timeline-month-count">${group.streams.length}枠・${group.songCount}曲</span>
+      </summary>
+      <div class="timeline-month-items">${group.streams.map((s) => renderItem(s, filter)).join('')}</div>
+    </details>`;
+}
+
+function renderItem(s, filter) {
   const setlistHtml = s.songs.map((song, i) => {
     const hit = filter && song.key === filter.key ? ' hit' : '';
     return `
@@ -143,15 +177,15 @@ function renderItem(s, idx, filter) {
     ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">${escapeHtml(s.title || '配信')}</a>`
     : escapeHtml(s.title || '配信');
   const watchHtml = s.url
-    ? `<span class="watch-actions"><a class="watch-open-link" href="${escapeHtml(s.url)}" target="_blank" rel="noopener" aria-label="YouTubeで開く" title="YouTubeで開く">${TIMELINE_PLAY_ICON}</a></span>`
+    ? `<span class="watch-actions"><a class="watch-open-link" href="${escapeHtml(s.url)}" target="_blank" rel="noopener" aria-label="YouTubeで開く" title="YouTubeで開く">${TIMELINE_EXTERNAL_ICON}</a></span>`
     : '';
   const skey = streamKey(s);
   const saved = isStreamInAnyPlaylist(skey);
   const saveHtml = `<button class="timeline-save-btn${saved ? ' is-saved' : ''}" type="button" data-playlist-add="${escapeHtml(skey)}" data-stream-title="${escapeHtml(s.title || '配信')}" title="${saved ? 'プレイリストに保存済み' : 'プレイリストに保存'}">${icon('bookmark')}</button>`;
-  const copyHtml = `<button class="timeline-copy-btn" type="button" data-copy-stream="${idx}" aria-label="セトリをコピー" title="セトリをコピー">${TIMELINE_COPY_ICON}</button>`;
+  const copyHtml = `<button class="timeline-copy-btn" type="button" data-copy-key="${escapeHtml(skey)}" aria-label="セトリをコピー" title="セトリをコピー">${TIMELINE_COPY_ICON}</button>`;
   const open = filter ? ' open' : '';
   return `
-    <details class="timeline-item ${recentClass}"${open}>
+    <details class="timeline-item"${open}>
       <span class="stream-anchor" data-streamkey="${escapeHtml(streamKey(s))}"></span>
       <summary class="timeline-summary">
         <span class="timeline-date-badge">${fmtDate(s.date).replace(/^\d{4}\//, '')}</span>
@@ -171,51 +205,4 @@ function renderItem(s, idx, filter) {
       <div class="timeline-setlist"><ol class="setlist-list">${setlistHtml}</ol></div>
     </details>
   `;
-}
-
-function sortTimelineStreams(streams, sort) {
-  const list = [...streams];
-  const dateTime = (stream) => stream.date instanceof Date
-    ? stream.date.getTime()
-    : new Date(stream.date || 0).getTime();
-  const streamIndex = (stream) => Number(stream.index) || 0;
-  const songCount = (stream) => stream.songs?.length || 0;
-  const byDateDesc = (a, b) => dateTime(b) - dateTime(a) || streamIndex(b) - streamIndex(a);
-
-  switch (sort) {
-    case 'date-asc':
-      list.sort((a, b) => dateTime(a) - dateTime(b) || streamIndex(a) - streamIndex(b));
-      break;
-    case 'songs-desc':
-      list.sort((a, b) => songCount(b) - songCount(a) || byDateDesc(a, b));
-      break;
-    case 'songs-asc':
-      list.sort((a, b) => songCount(a) - songCount(b) || byDateDesc(a, b));
-      break;
-    case 'index-desc':
-      list.sort((a, b) => streamIndex(b) - streamIndex(a) || byDateDesc(a, b));
-      break;
-    case 'index-asc':
-      list.sort((a, b) => streamIndex(a) - streamIndex(b) || byDateDesc(a, b));
-      break;
-    case 'title':
-      list.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'ja') || byDateDesc(a, b));
-      break;
-    case 'date-desc':
-    default:
-      list.sort(byDateDesc);
-      break;
-  }
-  return list;
-}
-
-function formatStreamSetlist(stream) {
-  return (stream.songs || [])
-    .map((song) => {
-      const title = String(song?.title || '').trim();
-      const artist = String(song?.artist || '').trim();
-      return artist ? `${title} / ${artist}` : title;
-    })
-    .filter(Boolean)
-    .join('\n');
 }

@@ -8,9 +8,8 @@ import { describe, it } from 'node:test';
 import { loadAdminStatus } from '../../src/usecase/load-admin-status.js';
 import { FakeClock } from '../../src/infra/in-memory/fake-clock.js';
 import { InMemoryChannelRepository } from '../../src/infra/in-memory/in-memory-channel-repository.js';
-import { InMemorySongRepository } from '../../src/infra/in-memory/in-memory-song-repository.js';
+import { InMemorySongChannelStatsRepository } from '../../src/infra/in-memory/in-memory-song-channel-stats-repository.js';
 import { InMemoryStreamRepository } from '../../src/infra/in-memory/in-memory-stream-repository.js';
-import { InMemoryArtistRepository } from '../../src/infra/in-memory/in-memory-artist-repository.js';
 
 describe('loadAdminStatus', () => {
   it('チャンネル毎のステータスを返す', async () => {
@@ -19,18 +18,9 @@ describe('loadAdminStatus', () => {
     channels._store.set(1, { id: 1, code: 'new', name: '新ch', sort_order: 1, created_at: '2025-01-01T00:00:00Z' });
     channels._store.set(2, { id: 2, code: 'old', name: '旧ch', sort_order: 2, created_at: '2025-01-01T00:00:00Z' });
     channels._nextId = 3;
-    const artists = new InMemoryArtistRepository();
-    const songs = new InMemorySongRepository(artists);
-    songs._store.set(1, {
-      id: 1,
-      title: 'Song A',
-      normalized_title: 'song a',
-      artist_id: null,
-      song_key: 'song-a',
-      display_key: '',
-      genre: '',
-      created_at: '2025-01-01T00:00:00Z',
-    });
+    const stats = new InMemorySongChannelStatsRepository();
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
     const streams = new InMemoryStreamRepository();
     streams._store.set(1, {
       id: 1,
@@ -56,18 +46,20 @@ describe('loadAdminStatus', () => {
     });
     streams._nextId = 3;
 
-    const result = await loadAdminStatus({ channels, songs, streams, clock });
+    const result = await loadAdminStatus({ channels, stats, streams, clock });
 
     assert.ok(Array.isArray(result.channels));
     assert.equal(result.channels.length, 2);
     assert.equal(result.channels[0].code, 'new');
     assert.equal(result.channels[0].name, '新ch');
     assert.equal(result.channels[0].songCount, 1);
+    assert.equal(result.channels[0].singCount, 2);
     assert.equal(result.channels[0].streamCount, 2);
     assert.equal(result.channels[0].lastStreamedOn, '2026-01-10');
 
     assert.equal(result.channels[1].code, 'old');
     assert.equal(result.channels[1].streamCount, 0);
+    assert.equal(result.channels[1].songCount, 0);
     assert.equal(result.channels[1].lastStreamedOn, null);
   });
 
@@ -76,18 +68,9 @@ describe('loadAdminStatus', () => {
     const channels = new InMemoryChannelRepository([
       { id: 1, code: 'stale', name: 'stale ch', sort_order: 1, created_at: '2025-01-01T00:00:00Z' },
     ]);
-    const artists = new InMemoryArtistRepository();
-    const songs = new InMemorySongRepository(artists);
-    songs._store.set(1, {
-      id: 1,
-      title: 'Song A',
-      normalized_title: 'song a',
-      artist_id: null,
-      song_key: 'song-a',
-      display_key: '',
-      genre: '',
-      created_at: '2025-01-01T00:00:00Z',
-    });
+    const stats = new InMemorySongChannelStatsRepository();
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
     const streams = new InMemoryStreamRepository();
     streams._store.set(1, {
       id: 1,
@@ -102,7 +85,7 @@ describe('loadAdminStatus', () => {
     });
     streams._nextId = 2;
 
-    const result = await loadAdminStatus({ channels, songs, streams, clock });
+    const result = await loadAdminStatus({ channels, stats, streams, clock });
 
     const staleIssue = result.issues.find((i) => i.code === 'stale' && i.message.includes('日間'));
     assert.ok(staleIssue);
@@ -114,11 +97,10 @@ describe('loadAdminStatus', () => {
     const channels = new InMemoryChannelRepository();
     channels._store.set(1, { id: 1, code: 'new', name: '新ch', sort_order: 1, created_at: '2025-01-01T00:00:00Z' });
     channels._nextId = 2;
-    const artists = new InMemoryArtistRepository();
-    const songs = new InMemorySongRepository(artists);
+    const stats = new InMemorySongChannelStatsRepository();
     const streams = new InMemoryStreamRepository();
 
-    const result = await loadAdminStatus({ channels, songs, streams, clock });
+    const result = await loadAdminStatus({ channels, stats, streams, clock });
 
     const emptyIssue = result.issues.find((i) => i.code === 'new' && i.message.includes('曲'));
     assert.ok(emptyIssue);
@@ -130,21 +112,12 @@ describe('loadAdminStatus', () => {
     const channels = new InMemoryChannelRepository();
     channels._store.set(1, { id: 1, code: 'new', name: '新ch', sort_order: 1, created_at: '2025-01-01T00:00:00Z' });
     channels._nextId = 2;
-    const artists = new InMemoryArtistRepository();
-    const songs = new InMemorySongRepository(artists);
-    songs._store.set(1, {
-      id: 1,
-      title: 'Song A',
-      normalized_title: 'song a',
-      artist_id: null,
-      song_key: 'song-a',
-      display_key: '',
-      genre: '',
-      created_at: '2025-01-01T00:00:00Z',
-    });
+    const stats = new InMemorySongChannelStatsRepository();
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
     const streams = new InMemoryStreamRepository();
 
-    const result = await loadAdminStatus({ channels, songs, streams, clock });
+    const result = await loadAdminStatus({ channels, stats, streams, clock });
 
     const noStreamIssue = result.issues.find((i) => i.code === 'new' && i.message.includes('歌枠'));
     assert.ok(noStreamIssue);
@@ -156,18 +129,9 @@ describe('loadAdminStatus', () => {
     const channels = new InMemoryChannelRepository([
       { id: 1, code: 'healthy', name: 'Healthy', sort_order: 1, created_at: '2025-01-01T00:00:00Z' },
     ]);
-    const artists = new InMemoryArtistRepository();
-    const songs = new InMemorySongRepository(artists);
-    songs._store.set(1, {
-      id: 1,
-      title: 'Song A',
-      normalized_title: 'song a',
-      artist_id: null,
-      song_key: 'song-a',
-      display_key: '',
-      genre: '',
-      created_at: '2025-01-01T00:00:00Z',
-    });
+    const stats = new InMemorySongChannelStatsRepository();
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
     const streams = new InMemoryStreamRepository();
     streams._store.set(1, {
       id: 1,
@@ -182,7 +146,7 @@ describe('loadAdminStatus', () => {
     });
     streams._nextId = 2;
 
-    const result = await loadAdminStatus({ channels, songs, streams, clock });
+    const result = await loadAdminStatus({ channels, stats, streams, clock });
 
     // 曲が 1 件あるので "曲が登録されていません" は出ない
     // 歌枠があり 30日以内なので stale も出ない
@@ -196,18 +160,9 @@ describe('loadAdminStatus', () => {
       { id: 1, code: 'new', name: '新ch', sort_order: 1, created_at: '2025-01-01T00:00:00Z' },
       { id: 2, code: 'old', name: '旧ch', sort_order: 2, created_at: '2025-01-01T00:00:00Z' },
     ]);
-    const artists = new InMemoryArtistRepository();
-    const songs = new InMemorySongRepository(artists);
-    songs._store.set(1, {
-      id: 1,
-      title: 'Song A',
-      normalized_title: 'song a',
-      artist_id: null,
-      song_key: 'song-a',
-      display_key: '',
-      genre: '',
-      created_at: '2025-01-01T00:00:00Z',
-    });
+    const stats = new InMemorySongChannelStatsRepository();
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
+    await stats.upsertIncrement(1, 1, '2026-01-10T00:00:00Z');
     const streams = new InMemoryStreamRepository();
     streams._store.set(1, {
       id: 1,
@@ -233,7 +188,7 @@ describe('loadAdminStatus', () => {
     });
     streams._nextId = 3;
 
-    const result = await loadAdminStatus({ channels, songs, streams, clock });
+    const result = await loadAdminStatus({ channels, stats, streams, clock });
 
     assert.equal(result.channels.length, 2);
     assert.equal(result.channels[0].code, 'new');
@@ -250,11 +205,10 @@ describe('loadAdminStatus', () => {
   it('checkedAt は clock.now() から生成される', async () => {
     const customClock = new FakeClock(new Date('2026-05-24T18:30:45.123Z'));
     const channels = new InMemoryChannelRepository();
-    const artists = new InMemoryArtistRepository();
-    const songs = new InMemorySongRepository(artists);
+    const stats = new InMemorySongChannelStatsRepository();
     const streams = new InMemoryStreamRepository();
 
-    const result = await loadAdminStatus({ channels, songs, streams, clock: customClock });
+    const result = await loadAdminStatus({ channels, stats, streams, clock: customClock });
 
     assert.match(result.checkedAt, /^2026-05-24T18:30:45.123Z$/);
   });
@@ -264,8 +218,7 @@ describe('loadAdminStatus', () => {
     const channels = new InMemoryChannelRepository();
     channels._store.set(1, { id: 1, code: 'new', name: '新ch', sort_order: 1, created_at: '2025-01-01T00:00:00Z' });
     channels._nextId = 2;
-    const artists = new InMemoryArtistRepository();
-    const songs = new InMemorySongRepository(artists);
+    const stats = new InMemorySongChannelStatsRepository();
     const streams = new InMemoryStreamRepository();
     // InMemoryStreamRepository に直接 _store で追加
     streams._store.set(1, {
@@ -303,7 +256,7 @@ describe('loadAdminStatus', () => {
     });
     streams._nextId = 4; // _nextId も更新
 
-    const result = await loadAdminStatus({ channels, songs, streams, clock });
+    const result = await loadAdminStatus({ channels, stats, streams, clock });
 
     assert.equal(result.channels[0].lastStreamedOn, '2026-01-15');
   });

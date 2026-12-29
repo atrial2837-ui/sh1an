@@ -280,8 +280,8 @@ function hydratePayload(payload) {
   };
 }
 
-async function fetchJson(url) {
-  const res = await fetch(url, { cache: 'force-cache' });
+async function fetchJson(url, cache = 'force-cache') {
+  const res = await fetch(url, { cache });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
 }
@@ -296,15 +296,18 @@ function combinedStatsFromMeta(meta) {
   return withGeneratedAt(item.stats || item, meta.generatedAt);
 }
 
-async function loadStaticSplit(metaPayload = null, onSongsReady = null) {
+async function loadStaticSplit(metaPayload = null, onSongsReady = null, cache = undefined) {
   let meta = metaPayload;
 
   // songs と streams を並行取得（streams が大きいので songs の方が先に届く）
-  const songsPromise   = fetchJson(STATIC_URLS.songs);
-  const streamsPromise = fetchJson(STATIC_URLS.streams);
+  const songsPromise   = fetchJson(STATIC_URLS.songs, cache);
+  const streamsPromise = fetchJson(STATIC_URLS.streams, cache);
+  // 先に別のファイルで失敗したとき、待たれなくなった通信のエラーを放置しない
+  songsPromise.catch(() => {});
+  streamsPromise.catch(() => {});
 
   if (!meta) {
-    meta = await fetchJson(STATIC_URLS.meta);
+    meta = await fetchJson(STATIC_URLS.meta, cache);
   }
 
   const songs = await songsPromise;
@@ -408,9 +411,15 @@ async function loadFallbackApi() {
   return hydratePayload(await res.json());
 }
 
+/**
+ * 公開用の静的データをすべて読み込む。
+ *
+ * @param {{ meta?: object, onSongsReady?: (data: object) => void, fresh?: boolean }} [options]
+ *   fresh はブラウザに残った写しを使わず取り直す。管理画面で反映状況を確かめるときに使う
+ */
 export async function loadAll(options = {}) {
   try {
-    return await loadStaticSplit(options.meta || null, options.onSongsReady || null);
+    return await loadStaticSplit(options.meta || null, options.onSongsReady || null, options.fresh ? 'no-store' : undefined);
   } catch (staticError) {
     try {
       return await loadFallbackApi();

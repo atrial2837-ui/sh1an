@@ -1,17 +1,19 @@
 import { state, toggleFavorite, isFavorite } from '../store.js';
 import { ensureSongsTags } from '../tagging.js';
-import { $, escapeHtml, fmtDate, daysClass, debounce, highlightText } from '../utils.js';
-import { search, matchReasons, getSearchHistory, addSearchHistory, removeSearchHistory, clearSearchHistory } from '../search.js';
+import { $, escapeHtml, debounce } from '../utils.js';
+import { search, getSearchHistory, addSearchHistory, removeSearchHistory, clearSearchHistory } from '../search.js';
 import { writeUrlState } from '../url-state.js';
-import { applyGenreFilter, applyTagFilter, applySingerMode, sortSongs, setlistBalance } from '../domain-compat.js';
+import { applyGenreFilter, applyTagFilter, applySingerMode, sortSongs, genreLabel, genreCounts } from '../domain-compat.js';
 import { icon } from '../icons.js';
+import { rowHtml } from './songs/song-row.js';
+import { showTodaysSong, showRecommendation } from './songs/picks.js';
+import {
+  loadSetlist, restoreSetlistFromUrl, saveSetlist, renderSetlistPlanner,
+  toggleSetlistPlanner, handleSetlistAction, addCustomToSetlist,
+} from './songs/setlist.js';
 
 let searchInputEl, sortSelectEl, genreSelectEl, filterButtonsEl, genreChipsEl, listEl, countEl, moreBtnWrap;
-let searchHistoryDropdown = null;
-const SETLIST_STORAGE_KEY = 'sh1an-setlist-v1';
 let currentFiltered = [];
-let _setlistSearchClickOut = null;
-let _dragCleanup = null;
 
 // ── 無限スクロール（IntersectionObserver） ────────────────────────────────
 let _infiniteObserver = null;
@@ -52,10 +54,7 @@ export function renderSongs() {
       <h2>${state.singerMode ? `${icon('mic')} 選曲ボード` : `${icon('music')} 全曲リスト`}</h2>
       <span class="count-pill" id="songs-count">—</span>
     </div>
-    <div class="mobile-panel-switch">
-      <button class="btn ghost active" type="button" data-mobile-panel-toggle="filters">絞り込み</button>
-    </div>
-    <div id="songs-filter-panel" class="mobile-panel mobile-panel-filters is-open">
+    <div id="songs-filter-panel">
       <div class="songs-search-shell">
         <div class="search-input-wrap">
           <span class="songs-search-icon" aria-hidden="true">⌕</span>
@@ -68,7 +67,7 @@ export function renderSongs() {
       <!-- 雰囲気サジェストチップ（常時表示・8種のみ） -->
       <div id="search-suggest" class="suggest-strip songs-suggest-strip" role="group" aria-label="雰囲気で素早く検索">
         ${[
-          ['chill', 'チルな曲'],
+          ['チル', 'チルな曲'],
           ['あつい', 'あつい曲'],
           ['しっとり', 'しっとり'],
           ['エモい', 'エモい'],
@@ -97,9 +96,9 @@ export function renderSongs() {
       <!-- 絞り込みボタン行 -->
       <div class="controls songs-filter-row" id="songs-filters">
         <button class="btn ghost" data-filter="all">すべて</button>
-        <button class="btn ghost" data-filter="fresh">🟢 最近</button>
-        <button class="btn ghost" data-filter="stale">🟠 久しぶり</button>
-        <button class="btn ghost" data-filter="never">⚪ 未確認</button>
+        <button class="btn ghost" data-filter="fresh">最近歌った</button>
+        <button class="btn ghost" data-filter="stale">久しぶり</button>
+        <button class="btn ghost" data-filter="never">未確認</button>
         <button class="btn ghost songs-favorites-filter" data-filter="favorites">${icon('heart')} お気に入り</button>
         ${state.singerMode ? '' : `<button class="btn ghost" id="recommend-btn" type="button">${icon('lightbulb')} おすすめ</button><button class="btn ghost" id="todays-song-btn" type="button">${icon('dice')} 今日の一曲</button>`}
       </div>
@@ -108,7 +107,7 @@ export function renderSongs() {
           <button class="btn ghost" data-singer-preset="classic" type="button">定番</button>
           <button class="btn ghost" data-singer-preset="stale" type="button">久しぶり</button>
           <button class="btn ghost" data-singer-preset="rare" type="button">レア</button>
-          <button class="btn ghost" data-singer-preset="chill" type="button">Chill</button>
+          <button class="btn ghost" data-singer-preset="chill" type="button">チル</button>
           <button class="btn ghost" data-singer-preset="energetic" type="button">激しい</button>
           <button class="btn ghost" data-singer-preset="nostalgic" type="button">ノスタルジック</button>
           <button class="btn ghost" id="compact-btn" type="button">表示: ${state.songsView === 'compact' ? 'コンパクト' : '詳細'}</button>
@@ -119,13 +118,14 @@ export function renderSongs() {
         </div>
       </details>
     </div>
-    ${state.singerMode ? '<div id="setlist-planner" class="setlist-planner mobile-panel mobile-panel-setlist"></div>' : ''}
+    ${state.singerMode ? '<div id="setlist-planner" class="setlist-planner"></div>' : ''}
+    <div id="recommend-box" class="recommend-box" hidden></div>
     <div id="todays-song-box" class="todays-song-box" hidden></div>
     <div class="song-list-head" aria-hidden="true">
-      <span>SONG DETAILS</span>
-      <span>ARTIST</span>
-      <span>HISTORY</span>
-      <span>TAGS</span>
+      <span>曲名</span>
+      <span>アーティスト</span>
+      <span>最後に歌った日・回数</span>
+      <span>タグ</span>
     </div>
     <div id="songs-list" class="song-list"></div>
     <div class="timeline-controls" id="songs-more-wrap"></div>
@@ -244,10 +244,7 @@ export function renderSongs() {
   });
   $('#setlist-toggle-btn')?.addEventListener('click', () => toggleSetlistPlanner());
   $('#recommend-btn')?.addEventListener('click', () => showRecommendation());
-  $('#todays-song-btn')?.addEventListener('click', () => showTodaysSong());
-  for (const btn of panel.querySelectorAll('[data-mobile-panel-toggle]')) {
-    btn.addEventListener('click', () => toggleMobilePanel(btn.dataset.mobilePanelToggle));
-  }
+  $('#todays-song-btn')?.addEventListener('click', () => showTodaysSong(currentFiltered));
   panel.onclick = (e) => {
     const clearBtn = e.target.closest('#search-history-clear');
     if (clearBtn) {
@@ -304,13 +301,13 @@ export function renderSongs() {
     if (todaysSongReroll) {
       e.preventDefault();
       e.stopPropagation();
-      showTodaysSong();
+      showTodaysSong(currentFiltered);
       return;
     }
     const action = e.target.closest('[data-setlist-action]');
     if (action) {
       e.stopPropagation();
-      handleSetlistAction(action);
+      handleSetlistAction(action, currentFiltered);
       return;
     }
     const artist = e.target.closest('[data-artist-search]');
@@ -372,7 +369,6 @@ function showSearchHistory() {
   const history = getSearchHistory();
   const dropdown = $('#search-history-dropdown');
   if (!dropdown) return;
-  searchHistoryDropdown = dropdown;
   if (!history.length) {
     dropdown.innerHTML = '<div class="search-history-empty">検索履歴がありません</div>';
   } else {
@@ -397,64 +393,13 @@ function hideSearchHistory() {
   if (dropdown) dropdown.hidden = true;
 }
 
-function toggleMobilePanel(panelName) {
-  const filters = $('#songs-filter-panel');
-  const setlist = $('#setlist-planner');
-  if (panelName === 'setlist' && !state.singerMode) {
-    filters?.classList.add('is-open');
-    setlist?.classList.remove('is-open');
-    for (const btn of document.querySelectorAll('[data-mobile-panel-toggle]')) {
-      btn.classList.toggle('active', btn.dataset.mobilePanelToggle === 'filters');
-    }
-    return;
-  }
-  if (state.singerMode) {
-    filters?.classList.add('is-open');
-    const target = filters;
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    for (const btn of document.querySelectorAll('[data-mobile-panel-toggle]')) {
-      btn.classList.toggle('active', btn.dataset.mobilePanelToggle === 'filters');
-    }
-    return;
-  }
-  const showSetlist = panelName === 'setlist';
-  filters?.classList.toggle('is-open', !showSetlist);
-  setlist?.classList.toggle('is-open', showSetlist);
-  for (const btn of document.querySelectorAll('[data-mobile-panel-toggle]')) {
-    btn.classList.toggle('active', btn.dataset.mobilePanelToggle === panelName);
-  }
-}
-
-function toggleSetlistPlanner() {
-  if (!state.singerMode) return;
-  state.setlistExpanded = !state.setlistExpanded;
-  renderSetlistPlanner();
-  const wrap = $('#setlist-planner');
-  if (state.setlistExpanded) {
-    wrap?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-}
-
-function genreLabel(song) {
-  return String(song.genre || '未分類').trim() || '未分類';
-}
-
-function genreCounts() {
-  const counts = new Map();
-  for (const song of state.data.songs || []) {
-    const genre = genreLabel(song);
-    counts.set(genre, (counts.get(genre) || 0) + 1);
-  }
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ja'));
-}
-
 function genreExists(genre) {
-  return genre === 'all' || genreCounts().some(([name]) => name === genre);
+  return genre === 'all' || genreCounts(state.data.songs).some(([name]) => name === genre);
 }
 
 function genreOptionsHtml() {
   const options = [`<option value="all">全ジャンル</option>`];
-  for (const [genre, count] of genreCounts()) {
+  for (const [genre, count] of genreCounts(state.data.songs)) {
     options.push(`<option value="${escapeHtml(genre)}">${escapeHtml(genre)} (${count})</option>`);
   }
   return options.join('');
@@ -462,7 +407,7 @@ function genreOptionsHtml() {
 
 function genreChipsHtml() {
   const chips = [`<button class="genre-chip" type="button" data-genre="all">全ジャンル</button>`];
-  for (const [genre, count] of genreCounts()) {
+  for (const [genre, count] of genreCounts(state.data.songs)) {
     chips.push(`
       <button class="genre-chip" type="button" data-genre="${escapeHtml(genre)}">
         <span>${escapeHtml(genre)}</span><small>${count}</small>
@@ -560,664 +505,4 @@ function refresh() {
     _disconnectInfinite();
     moreBtnWrap.innerHTML = '';
   }
-}
-
-function showTodaysSong() {
-  const box = $('#todays-song-box');
-  if (!box) return;
-  if (!currentFiltered.length) {
-    box.hidden = false;
-    box.innerHTML = `<div class="empty-state">条件に合う曲がありません</div>`;
-    return;
-  }
-  const pick = currentFiltered[Math.floor(Math.random() * currentFiltered.length)];
-  box.hidden = false;
-  box.innerHTML = renderTodaysSongCard(pick);
-}
-
-function renderTodaysSongCard(song) {
-  const lastHtml = song.lastSung
-    ? `${fmtDate(song.lastSung)} · ${song.daysSinceLast}日前`
-    : '履歴未確認';
-  const addButton = state.singerMode
-    ? `<button class="btn primary" type="button" data-setlist-action="todays-song-add" data-songkey="${escapeHtml(song.key)}">${icon('plus')} セトリに追加</button>`
-    : '';
-  return `
-    <div class="todays-song-card">
-      <div class="todays-song-header">
-        <span class="todays-song-label">${icon('dice')} 今日の一曲</span>
-        <button class="todays-song-dismiss" type="button" data-todays-song-dismiss aria-label="閉じる">×</button>
-      </div>
-      <div class="todays-song-info">
-        <div class="todays-song-title">${escapeHtml(song.title)}</div>
-        <div class="todays-song-artist">${escapeHtml(song.artist)}</div>
-        <div class="todays-song-meta">
-          <span class="todays-song-count">${song.count}回</span>
-          <span class="todays-song-last">${lastHtml}</span>
-        </div>
-      </div>
-      <div class="todays-song-actions">
-        ${addButton}
-        <button class="btn ghost" type="button" data-todays-song-reroll>別のもう一回</button>
-      </div>
-    </div>
-  `;
-}
-
-function showRecommendation() {
-  const box = $('#recommend-box');
-  const pool = sortSongs(
-    applySingerMode(applyTagFilter(applyGenreFilter(state.data.songs, 'all', genreLabel), state.songsFilter), {
-      singerMode: state.singerMode,
-      preset: state.singerPreset,
-      keyPublished: state.data?.stats?.keyPublished,
-    })
-      .filter(song => song.lastSung),
-    'oldest',
-    false
-  );
-  if (!pool.length) {
-    box.hidden = false;
-    box.innerHTML = `<div class="empty-state">条件に合うおすすめ候補がありません</div>`;
-    return;
-  }
-  const candidates = pool.slice(0, Math.min(80, pool.length));
-  const pick = candidates[Math.floor(Math.random() * candidates.length)];
-  box.hidden = false;
-  box.innerHTML = `
-    <div class="recommend-card" data-songkey="${escapeHtml(pick.key)}" data-songtitle="${escapeHtml(pick.title)}" data-songartist="${escapeHtml(pick.artist)}">
-      <div>
-        <div class="recommend-label">今日の候補</div>
-        <strong>${escapeHtml(pick.title)}</strong>
-        <span>/ ${escapeHtml(pick.artist)}</span>
-      </div>
-      <div class="recommend-meta">
-        <span>${pick.count}回</span>
-        <span>${pick.daysSinceLast ?? '—'}日前</span>
-      </div>
-      <button class="recommend-dismiss" type="button" data-recommend-dismiss aria-label="おすすめ選曲を閉じる">×</button>
-    </div>
-  `;
-}
-
-function loadSetlist() {
-  try {
-    const raw = localStorage.getItem(SETLIST_STORAGE_KEY);
-    if (!raw) return;
-    const saved = JSON.parse(raw);
-    state.setlist.theme = String(saved.theme || '');
-    state.setlist.copyFormat = saved.copyFormat === 'timestamp' ? 'timestamp' : 'simple';
-    state.setlist.items = Array.isArray(saved.items) ? saved.items : [];
-  } catch (_) {
-    state.setlist.items = [];
-  }
-}
-
-function generateSetlistShareUrl() {
-  const items = state.setlist.items;
-  if (!items.length) return window.location.href.split('?')[0];
-  const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(items))));
-  const url = new URL(window.location.href.split('?')[0]);
-  url.searchParams.set('setlist', encoded);
-  return url.toString();
-}
-
-function restoreSetlistFromUrl() {
-  try {
-    const urlParams = new URLSearchParams(window.location.search);
-    const setlistParam = urlParams.get('setlist');
-    if (!setlistParam) return;
-    const decoded = decodeURIComponent(escape(atob(setlistParam)));
-    const items = JSON.parse(decoded);
-    if (!Array.isArray(items) || !items.length) return;
-    const existingKeys = new Set(state.setlist.items.map(item => item.key));
-    const newItems = items.filter(item => !existingKeys.has(item.key));
-    if (newItems.length) {
-      state.setlist.items = [...state.setlist.items, ...newItems];
-      saveSetlist();
-    }
-  } catch (_) {
-    // Invalid setlist parameter, ignore
-  }
-}
-
-async function copySetlistShareUrl() {
-  const url = generateSetlistShareUrl();
-  if (!state.setlist.items.length) {
-    renderSetlistPlanner('共有する曲がありません');
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(url);
-    renderSetlistPlanner('共有URLをコピーしました');
-  } catch (_) {
-    renderSetlistPlanner('コピーに失敗しました');
-  }
-}
-
-function saveSetlist() {
-  localStorage.setItem(SETLIST_STORAGE_KEY, JSON.stringify(state.setlist));
-}
-
-function songByKey(key) {
-  return (state.data.songs || []).find(song => song.key === key) || null;
-}
-
-function addToSetlist(song) {
-  if (!song) return;
-  state.setlist.items.push({
-    key: song.key,
-    title: song.title,
-    artist: song.artist,
-    displayKey: song.displayKey || '',
-    genre: song.genre || '',
-    moodTags: song.moodTags || [],
-    seasonTags: song.seasonTags || [],
-    daysSinceLast: song.daysSinceLast,
-  });
-  saveSetlist();
-  renderSetlistPlanner('追加しました');
-}
-
-function addCustomToSetlist() {
-  const titleEl = $('#setlist-custom-title');
-  const artistEl = $('#setlist-custom-artist');
-  const title = String(titleEl?.value || '').trim();
-  const artist = String(artistEl?.value || '').trim();
-  if (!title) {
-    renderSetlistPlanner('曲名を入力してください');
-    return;
-  }
-  state.setlist.items.push({
-    key: `custom:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
-    custom: true,
-    title,
-    artist,
-    displayKey: '',
-    genre: '新規',
-    moodTags: [],
-    seasonTags: [],
-    daysSinceLast: null,
-  });
-  saveSetlist();
-  renderSetlistPlanner('新しい曲を追加しました');
-}
-
-function hydrateSetlistItem(item) {
-  if (item.custom) return item;
-  const song = songByKey(item.key);
-  return song ? { ...item, ...song } : item;
-}
-
-function handleSetlistAction(action) {
-  const act = action.dataset.setlistAction;
-  const index = Number(action.dataset.index);
-  if (act === 'add') addToSetlist(songByKey(action.dataset.songkey));
-  if (act === 'todays-song-add') addToSetlist(songByKey(action.dataset.songkey));
-  if (act === 'remove') state.setlist.items.splice(index, 1);
-  if (act === 'up' && index > 0) {
-    [state.setlist.items[index - 1], state.setlist.items[index]] = [state.setlist.items[index], state.setlist.items[index - 1]];
-  }
-  if (act === 'down' && index < state.setlist.items.length - 1) {
-    [state.setlist.items[index + 1], state.setlist.items[index]] = [state.setlist.items[index], state.setlist.items[index + 1]];
-  }
-  if (act === 'copy-item') {
-    copySetlistItem(index);
-    return;
-  }
-  if (act === 'add-custom') {
-    addCustomToSetlist();
-    return;
-  }
-  if (act === 'random') addRandomToSetlist();
-  if (act === 'copy') copySetlist();
-  if (act === 'share') {
-    copySetlistShareUrl();
-    return;
-  }
-  if (act === 'clear' && confirm('セトリを空にしますか？')) state.setlist.items = [];
-  saveSetlist();
-  if (!['add', 'random', 'copy'].includes(act)) renderSetlistPlanner();
-}
-
-function addRandomToSetlist() {
-  const existing = new Set(state.setlist.items.map(item => item.key));
-  const pool = (currentFiltered.length ? currentFiltered : state.data.songs)
-    .filter(song => song.key && !existing.has(song.key));
-  if (!pool.length) {
-    renderSetlistPlanner('追加できる候補がありません');
-    return;
-  }
-  const pick = pool[Math.floor(Math.random() * pool.length)];
-  addToSetlist(pick);
-}
-
-function setlistItems() {
-  return state.setlist.items.map(hydrateSetlistItem);
-}
-
-function renderSetlistPlanner(message = '') {
-  const wrap = $('#setlist-planner');
-  if (!wrap) return;
-  updateSetlistToggle();
-  wrap.hidden = !state.singerMode || !state.setlistExpanded;
-  wrap.classList.toggle('is-open', state.singerMode && state.setlistExpanded);
-  if (!state.singerMode) {
-    wrap.innerHTML = '';
-    return;
-  }
-  const items = setlistItems();
-  const balance = setlistBalance(items);
-  const minutes = items.length * 5;
-  wrap.innerHTML = `
-    <div class="setlist-head">
-      <div>
-        <div class="recommend-label">Setlist Builder</div>
-        <h3>今日のセトリ</h3>
-      </div>
-      <div class="setlist-total">${items.length}曲 / 約${minutes}分</div>
-    </div>
-    <input id="setlist-theme" class="text-input setlist-theme" type="text" placeholder="歌枠テーマメモ" value="${escapeHtml(state.setlist.theme)}">
-    <div class="setlist-search-add">
-      <div class="setlist-search-wrap">
-        <input id="setlist-search-input" class="text-input setlist-search-input"
-               type="text" placeholder="曲名を入力して追加…" autocomplete="off" spellcheck="false">
-        <div id="setlist-search-dropdown" class="setlist-search-dropdown" hidden></div>
-      </div>
-      <details class="setlist-custom-details">
-        <summary>検索で見つからない曲を追加する</summary>
-        <div class="setlist-custom-add">
-          <input id="setlist-custom-title" class="text-input" type="text"
-                 placeholder="曲名（例：シャルル）" autocomplete="off">
-          <div class="setlist-custom-row2">
-            <input id="setlist-custom-artist" class="text-input" type="text"
-                   placeholder="アーティスト名（任意）" autocomplete="off">
-            <button class="btn primary" type="button" data-setlist-action="add-custom">追加</button>
-          </div>
-        </div>
-      </details>
-    </div>
-    <div class="setlist-balance">
-      ${balanceChip('ジャンル', balance.genres)}
-      ${balanceChip('雰囲気', balance.moods)}
-      <span>久しぶり ${balance.stale}</span>
-    </div>
-    <div class="setlist-items">
-      ${items.length ? items.map((item, i) => setlistItemHtml(item, i)).join('') : '<div class="setlist-empty">曲の「セトリ」ボタンかランダム追加から作れます</div>'}
-    </div>
-    <div class="setlist-actions">
-      <select id="setlist-copy-format" class="select-input">
-        <option value="simple"${state.setlist.copyFormat === 'simple' ? ' selected' : ''}>曲名 / アーティスト</option>
-        <option value="timestamp"${state.setlist.copyFormat === 'timestamp' ? ' selected' : ''}>タイムスタンプ入力用</option>
-      </select>
-      <button class="btn ghost" type="button" data-setlist-action="random">ランダム追加</button>
-      <button class="btn primary" type="button" data-setlist-action="copy">コピー</button>
-      <button class="btn ghost" type="button" data-setlist-action="share">${icon('link')} 共有</button>
-      <button class="btn ghost" type="button" data-setlist-action="clear">クリア</button>
-      ${message ? `<span class="setlist-message">${escapeHtml(message)}</span>` : ''}
-    </div>
-  `;
-
-  initSetlistSearch();
-  initSetlistDrag();
-}
-
-function balanceChip(label, rows) {
-  if (!rows.length) return `<span>${label} —</span>`;
-  return `<span>${label} ${rows.map(([name, count]) => `${escapeHtml(name)} ${count}`).join(' / ')}</span>`;
-}
-
-function setlistItemHtml(item, index) {
-  return `
-    <div class="setlist-item" data-index="${index}">
-      <div class="setlist-no">${index + 1}</div>
-      <div class="setlist-drag-handle" title="ドラッグして並び替え" aria-label="ドラッグハンドル">⠿</div>
-      <div class="setlist-info">
-        <strong>${escapeHtml(item.title)}</strong>
-        <span>${item.artist ? escapeHtml(item.artist) : 'アーティスト未入力'}${item.custom ? ' · 新規' : ''}</span>
-      </div>
-      <div class="setlist-move">
-        <button class="setlist-copy-one" type="button" data-setlist-action="copy-item" data-index="${index}" aria-label="${escapeHtml(item.title)}をコピー">⧉</button>
-        <button type="button" data-setlist-action="up" data-index="${index}" aria-label="上へ">↑</button>
-        <button type="button" data-setlist-action="down" data-index="${index}" aria-label="下へ">↓</button>
-        <button type="button" data-setlist-action="remove" data-index="${index}" aria-label="削除">×</button>
-      </div>
-    </div>
-  `;
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
-// セトリ曲検索ドロップダウン
-// ──────────────────────────────────────────────────────────────────────────────
-
-function initSetlistSearch() {
-  const input = document.getElementById('setlist-search-input');
-  const dropdown = document.getElementById('setlist-search-dropdown');
-  if (!input || !dropdown) return;
-
-  let _matches = [];
-  let _selIdx = -1;
-
-  function _render(q) {
-    const ql = q.trim().toLowerCase();
-    if (!ql) { dropdown.hidden = true; _matches = []; _selIdx = -1; return; }
-
-    const songs = state.data?.songs || [];
-    const matched = songs
-      .filter(s => s.title.toLowerCase().includes(ql) || (s.artist || '').toLowerCase().includes(ql))
-      .sort((a, b) => {
-        const aT = a.title.toLowerCase().startsWith(ql) ? 2 : a.title.toLowerCase().includes(ql) ? 1 : 0;
-        const bT = b.title.toLowerCase().startsWith(ql) ? 2 : b.title.toLowerCase().includes(ql) ? 1 : 0;
-        if (aT !== bT) return bT - aT;
-        return b.count - a.count;
-      })
-      .slice(0, 8);
-
-    const newEntry = { _isNew: true, title: q.trim() };
-
-    if (!matched.length) {
-      dropdown.innerHTML = `
-        <div class="setlist-dd-item setlist-dd-new" data-dd-idx="0">
-          <span class="setlist-dd-plus">${icon('plus')}</span>
-          <div class="setlist-dd-body">
-            <div class="setlist-dd-title">「${escapeHtml(q.trim())}」を新規追加</div>
-            <div class="setlist-dd-meta">アーティスト名を入力して追加できます</div>
-          </div>
-        </div>`;
-      _matches = [newEntry];
-    } else {
-      dropdown.innerHTML =
-        matched.map((s, i) => `
-          <div class="setlist-dd-item" data-dd-idx="${i}">
-            <span class="setlist-dd-icon">${icon('music')}</span>
-            <div class="setlist-dd-body">
-              <div class="setlist-dd-title">${escapeHtml(s.title)}</div>
-              <div class="setlist-dd-meta">${escapeHtml(s.artist || '—')} · ${s.count}回</div>
-            </div>
-          </div>`).join('') +
-        `<div class="setlist-dd-item setlist-dd-new" data-dd-idx="${matched.length}">
-          <span class="setlist-dd-plus">${icon('plus')}</span>
-          <div class="setlist-dd-body">
-            <div class="setlist-dd-title">「${escapeHtml(q.trim())}」を新規追加</div>
-            <div class="setlist-dd-meta">曲リストにない曲として追加</div>
-          </div>
-        </div>`;
-      _matches = [...matched, newEntry];
-    }
-    _selIdx = -1;
-    dropdown.hidden = false;
-    _updateSel();
-  }
-
-  function _updateSel() {
-    dropdown.querySelectorAll('[data-dd-idx]').forEach((el, i) =>
-      el.classList.toggle('is-selected', i === _selIdx));
-  }
-
-  function _pick(idx) {
-    const m = _matches[idx];
-    if (!m) return;
-    dropdown.hidden = true;
-    _matches = []; _selIdx = -1;
-
-    if (m._isNew) {
-      // details を開いてタイトルを prefill、アーティスト欄にフォーカス
-      const details = document.querySelector('.setlist-custom-details');
-      const titleEl = document.getElementById('setlist-custom-title');
-      if (details && titleEl) {
-        details.open = true;
-        titleEl.value = m.title;
-        input.value = '';
-        document.getElementById('setlist-custom-artist')?.focus();
-      } else {
-        input.value = '';
-      }
-    } else {
-      input.value = '';
-      addToSetlist(m);
-    }
-  }
-
-  input.addEventListener('input', () => _render(input.value));
-
-  input.addEventListener('keydown', (e) => {
-    if (dropdown.hidden) return;
-    const len = _matches.length;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      _selIdx = (_selIdx + 1) % len;
-      _updateSel();
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      _selIdx = (_selIdx - 1 + len) % len;
-      _updateSel();
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      e.stopPropagation();
-      _pick(_selIdx >= 0 ? _selIdx : 0);
-    } else if (e.key === 'Escape') {
-      dropdown.hidden = true;
-      _selIdx = -1;
-    }
-  });
-
-  dropdown.addEventListener('mousedown', (e) => {
-    const item = e.target.closest('[data-dd-idx]');
-    if (!item) return;
-    e.preventDefault(); // blur を防ぐ
-    _pick(Number(item.dataset.ddIdx));
-  });
-
-  // 外クリックで閉じる（再レンダー時に古いハンドラを解除）
-  if (_setlistSearchClickOut) document.removeEventListener('click', _setlistSearchClickOut);
-  _setlistSearchClickOut = (e) => {
-    if (!input.contains(e.target) && !dropdown.contains(e.target)) {
-      dropdown.hidden = true;
-      _selIdx = -1;
-    }
-  };
-  document.addEventListener('click', _setlistSearchClickOut);
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
-// セトリ ドラッグ＆ドロップ並び替え（Pointer Events API）
-// ──────────────────────────────────────────────────────────────────────────────
-
-// セトリの並び替え（マイリストと同じ transform 追従方式）。
-// ドラッグ中の行はポインタに追従し、他の行は CSS トランジションでシフト、
-// 確定時に配列を並び替えて保存・再描画する。
-function initSetlistDrag() {
-  if (_dragCleanup) { _dragCleanup(); _dragCleanup = null; }
-
-  const listEl = document.querySelector('.setlist-items');
-  if (!listEl) return;
-
-  let st = null;
-
-  const cleanup = () => {
-    if (!st) return;
-    st.rows.forEach(r => { r.style.transform = ''; });
-    st.row.classList.remove('is-dragging');
-    listEl.classList.remove('is-drag-active');
-    st.row.removeEventListener('pointermove', onMove);
-    st.row.removeEventListener('pointerup', onEnd);
-    st.row.removeEventListener('pointercancel', onCancel);
-    st = null;
-  };
-
-  function onMove(e) {
-    if (!st) return;
-    e.preventDefault();
-    const dy = e.clientY - st.startY;
-    if (!st.moved && Math.abs(dy) < 3) return; // 微小移動はクリック扱い
-    st.moved = true;
-    st.row.style.transform = `translateY(${dy}px)`;
-
-    const centerY = st.mids[st.startIdx] + dy;
-    let target = 0;
-    for (let i = 0; i < st.mids.length; i++) {
-      if (i === st.startIdx) continue;
-      if (centerY > st.mids[i]) target++;
-    }
-    if (target !== st.targetIdx) {
-      st.targetIdx = target;
-      st.rows.forEach((r, i) => {
-        if (i === st.startIdx) return;
-        let shift = 0;
-        if (st.startIdx < target && i > st.startIdx && i <= target) shift = -st.rowH;
-        else if (st.startIdx > target && i >= target && i < st.startIdx) shift = st.rowH;
-        r.style.transform = shift ? `translateY(${shift}px)` : '';
-      });
-    }
-  }
-
-  function onEnd() {
-    if (!st) return;
-    const { startIdx, targetIdx, moved } = st;
-    cleanup();
-    if (!moved || targetIdx === startIdx) return;
-    const items = state.setlist.items;
-    if (startIdx < items.length) {
-      const [moved2] = items.splice(startIdx, 1);
-      items.splice(targetIdx, 0, moved2);
-      saveSetlist();
-      renderSetlistPlanner();
-    }
-  }
-
-  function onCancel() { cleanup(); }
-
-  listEl.addEventListener('pointerdown', (e) => {
-    if (st) return;
-    if (e.button != null && e.button !== 0) return; // 左ボタンのみ
-    // タッチは縦スクロール優先でハンドル限定、マウス等は行のどこからでも開始
-    const fromHandle = !!e.target.closest('.setlist-drag-handle');
-    if (e.pointerType === 'touch' && !fromHandle) return;
-    // 操作ボタン・入力の上では開始しない
-    if (e.target.closest('button, a, input, select, textarea')) return;
-    const row = e.target.closest('.setlist-item');
-    if (!row) return;
-    e.preventDefault();
-
-    const rows = Array.from(listEl.querySelectorAll('.setlist-item'));
-    const startIdx = rows.indexOf(row);
-    if (startIdx < 0) return;
-    const mids = rows.map(r => { const rc = r.getBoundingClientRect(); return rc.top + rc.height / 2; });
-    const rect = row.getBoundingClientRect();
-
-    st = {
-      rows, mids, startIdx, targetIdx: startIdx,
-      startY: e.clientY,
-      rowH: rect.height + (parseFloat(getComputedStyle(listEl).rowGap || getComputedStyle(listEl).gap) || 0),
-      row, moved: false,
-    };
-    row.classList.add('is-dragging');
-    listEl.classList.add('is-drag-active');
-    try { row.setPointerCapture(e.pointerId); } catch (_) {}
-    row.addEventListener('pointermove', onMove, { passive: false });
-    row.addEventListener('pointerup', onEnd);
-    row.addEventListener('pointercancel', onCancel);
-  });
-
-  _dragCleanup = cleanup;
-}
-
-function formatSetlistText() {
-  const items = setlistItems();
-  const lines = [];
-  if (state.setlist.theme) lines.push(`# ${state.setlist.theme}`, '');
-  items.forEach((item) => {
-    lines.push(formatSetlistLine(item));
-  });
-  return lines.join('\n');
-}
-
-function formatSetlistLine(item) {
-  const title = String(item?.title || '').trim();
-  const artist = String(item?.artist || '').trim();
-  const body = artist ? `${title} / ${artist}` : title;
-  return state.setlist.copyFormat === 'timestamp' ? `00:00　${body}　00:00` : body;
-}
-
-async function copySetlist() {
-  const text = formatSetlistText();
-  if (!text.trim()) {
-    renderSetlistPlanner('コピーする曲がありません');
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    renderSetlistPlanner('コピーしました');
-  } catch (_) {
-    renderSetlistPlanner('コピーに失敗しました');
-  }
-}
-
-async function copySetlistItem(index) {
-  const item = setlistItems()[index];
-  if (!item) {
-    renderSetlistPlanner('コピーする曲がありません');
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(formatSetlistLine(item));
-    renderSetlistPlanner('1曲コピーしました');
-  } catch (_) {
-    renderSetlistPlanner('コピーに失敗しました');
-  }
-}
-
-function rowHtml(song, tokens) {
-  const lastHtml = song.lastSung
-    ? `<span class="last-date">${fmtDate(song.lastSung)}</span><span class="badge ${daysClass(song.daysSinceLast)}">${song.daysSinceLast}日前</span><span class="song-count-inline">${song.count}回</span>`
-    : `<span class="last-date">履歴未確認</span><span class="badge never">要確認</span><span class="song-count-inline">${song.count}回</span>`;
-  const titleHtml = highlightText(song.title, tokens);
-  const artistHtml = highlightText(song.artist, tokens);
-  const reasons = matchReasons(song, state.songsQuery);
-  const favActive = isFavorite(song.key);
-  const tagsHtml = `
-    <span class="genre-badge">${escapeHtml(genreLabel(song))}</span>
-    ${tagBadges(song)}
-    ${reasons.map(reason => `<span class="match-badge">${escapeHtml(reason)}一致</span>`).join('')}
-  `;
-  return `
-    <div class="song-row" data-songkey="${escapeHtml(song.key)}" data-songtitle="${escapeHtml(song.title)}" data-songartist="${escapeHtml(song.artist)}" title="クリックで曲詳細を表示">
-      <div class="info song-details-cell">
-        <div class="title song-title-line"><span class="song-title-text">${titleHtml}</span><button class="fav-btn ${favActive ? 'is-active' : ''}" type="button" data-fav-toggle="${escapeHtml(song.key)}" aria-label="お気に入り" aria-pressed="${favActive ? 'true' : 'false'}" title="お気に入り">${icon('heart')}</button></div>
-      </div>
-      <div class="song-artist-cell">
-        <button class="artist artist-search-btn" type="button" data-artist-search="${escapeHtml(song.artist)}">${artistHtml}</button>
-      </div>
-      <div class="song-history-cell">${lastHtml}</div>
-      <div class="song-tags-cell">${tagsHtml}</div>
-      ${keyHtml(song)}
-    </div>
-  `;
-}
-
-function updateSetlistToggle() {
-  const btn = $('#setlist-toggle-btn');
-  if (!btn) return;
-  const items = state.setlist.items.length;
-  btn.setAttribute('aria-expanded', state.setlistExpanded ? 'true' : 'false');
-  btn.textContent = state.setlistExpanded
-    ? `セトリ制作を閉じる${items ? ` (${items})` : ''}`
-    : `セトリ制作を開く${items ? ` (${items})` : ''}`;
-}
-
-function tagBadges(song) {
-  const tags = [
-    ...(song.seasonTags || []).map(tag => ({ tag, type: 'season' })),
-    ...(song.moodTags || []).map(tag => ({ tag, type: 'mood' })),
-    ...(state.singerMode ? (song.singerTags || []).map(tag => ({ tag, type: 'tag' })) : []),
-  ].slice(0, state.songsView === 'compact' ? 2 : 5);
-  return tags.map(({ tag, type }) => `
-    <button class="tag-badge tag-click" type="button" data-tag-type="${type}" data-tag-search="${escapeHtml(tag)}">${escapeHtml(tag)}</button>
-  `).join('');
-}
-
-function keyHtml(song) {
-  if (!state.singerMode) return '';
-  const addButton = `<button class="setlist-add-btn" type="button" data-setlist-action="add" data-songkey="${escapeHtml(song.key)}">${icon('plus')} セトリ</button>`;
-  return `<div class="song-key-line song-key-actions">${addButton}</div>`;
 }
